@@ -439,6 +439,16 @@ func (l *playLog) Volume(person string, from, to float64, action string) {
 	l.volume = b
 }
 
+// Flush writes a volume change still settling, before the database closes.
+func (l *playLog) Flush() {
+	if l.off() {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.flushVolume()
+}
+
 func (l *playLog) flushVolume() {
 	b := l.volume
 	if b == nil {

@@ -67,6 +67,8 @@ export interface CurrentRequest {
   name: string
   track: Track
   observed: boolean
+  /** The source this track waits for, while the player is still loading it. */
+  waitingFor?: string
   /** Set when the track was chosen by a vibe, not requested. */
   vibe?: string
 }
@@ -135,6 +137,8 @@ export interface QueueResponse {
   session: string
   playbackEnabled: boolean
   /** Sources that can play now. */
+  /** Sources that have gone from Volumio. */
+  missingSources: string[]
   sources: string[]
   /** Sources that can be searched and browsed, including switched-off accounts. */
   catalogue: string[]

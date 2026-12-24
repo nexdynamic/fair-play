@@ -283,7 +283,8 @@ func (s *Server) GetQueue() (M, error) {
 	return M{
 		"autoplay": autoplay, "radioCapabilities": capabilities, "session": session,
 		"playbackEnabled": Bool(playback, "enabled"), "sources": s.EnabledSources(accounts), "catalogue": s.CatalogueSources(), "accounts": accounts,
-		"people": people, "googleSignIn": s.Cfg.Google.Enabled(),
+		"missingSources": s.lostSources(),
+		"people":         people, "googleSignIn": s.Cfg.Google.Enabled(),
 		"longRecordingSeconds": s.mergeLongSeconds, "playback": playback, "failed": failedJSON, "queue": queue,
 	}, nil
 }
@@ -621,7 +622,7 @@ func (s *Server) PublishQueue() {
 	playback := Obj(snapshot, "playback")
 	if current := Obj(playback, "current"); current != nil {
 		trimmed := M{}
-		for _, k := range []string{"id", "person", "name", "track", "observed"} {
+		for _, k := range []string{"id", "person", "name", "track", "observed", "vibe", "waitingFor"} {
 			if v, ok := current[k]; ok {
 				trimmed[k] = v
 			}

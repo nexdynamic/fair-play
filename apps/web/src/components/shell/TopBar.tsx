@@ -40,8 +40,6 @@ const pillClass =
 
 interface TopBarProps {
   queueCount: number
-  /** The stage already explains a server or player outage; this only flags a stale queue when it is hidden. */
-  status: string
   /** The queue lives in a sheet; tests can drop the button. */
   showQueueToggle?: boolean
   queueOpen: boolean
@@ -49,7 +47,7 @@ interface TopBarProps {
   onQueue: () => void
 }
 
-export function TopBar({ queueCount, status, showQueueToggle = true, queueOpen, onSearch, onQueue }: TopBarProps) {
+export function TopBar({ queueCount, showQueueToggle = true, queueOpen, onSearch, onQueue }: TopBarProps) {
   const { identity, setJoinOpen, panel, setPanel } = useIdentity()
   const barRef = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(1440)
@@ -100,7 +98,6 @@ export function TopBar({ queueCount, status, showQueueToggle = true, queueOpen, 
       </div>
 
       <m.div layout="position" transition={LAYOUT} className="ml-auto flex shrink-0 items-center gap-2 sm:ml-0">
-        {status && <p role="status" className="hidden rounded-full bg-warning/12 px-3 py-1 text-sm text-warning lg:block">{status}</p>}
         {showQueueToggle && (
           <m.button
             layout

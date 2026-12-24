@@ -484,6 +484,7 @@ func (e *Playback) applyVibe(name string, make func(previous M) M, person string
 // skipVibeTrack moves past a vibe track that would not start, unless the
 // vibe keeps failing: then the jukebox stops, as it does for requests.
 func (e *Playback) skipVibeTrack(reason string) error {
+	e.abandonLoad()
 	if current := e.current(); current != nil && !Bool(current, "observed") {
 		e.s.Plays.Failed(current, reason)
 	}

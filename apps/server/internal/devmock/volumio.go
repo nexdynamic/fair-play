@@ -433,6 +433,11 @@ var scenarios = map[string]scenario{
 	"variable-volume": {"", "", func(s *PlayerState) { s.DisableVolumeControl = false }},
 	"offline":         {"", "", func(s *PlayerState) { s.Offline = true }},
 	"online":          {"", "", func(s *PlayerState) { s.Offline = false }},
+	// A restarted player: stopped at zero, with TIDAL still loading until "sources-ready".
+	"restarted": {"", "", func(s *PlayerState) {
+		s.Status, s.SeekBase, s.Pending, s.MissingSources = "stop", 0, nil, []string{"tidal"}
+	}},
+	"sources-ready": {"", "", func(s *PlayerState) { s.MissingSources = nil }},
 	// Artwork that takes 1.5s and has never been seen (new cache id), to show the cover skeleton.
 	"slow-art":       {"", "", nil},
 	"fast-art":       {"", "", nil},

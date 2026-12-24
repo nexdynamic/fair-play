@@ -51,7 +51,7 @@ describe("artwork colours switch", () => {
 function Bar() {
   return (
     <>
-      <TopBar queueCount={3} status="" showQueueToggle={false} queueOpen={false} onSearch={() => undefined} onQueue={() => undefined} />
+      <TopBar queueCount={3} showQueueToggle={false} queueOpen={false} onSearch={() => undefined} onQueue={() => undefined} />
       <SettingsDialog />
     </>
   )

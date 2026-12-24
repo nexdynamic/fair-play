@@ -35,8 +35,6 @@ interface QueuePanelProps {
   people?: Record<string, Person>
   queue: QueueEntry[]
   failed: FailedRequest[]
-  /** Shown above the list when the queue couldn't refresh. */
-  issue: string
   /** What's playing, shown at the top; the queue's start times count from it. */
   stage?: StageModel
   player?: PlayerState | null
@@ -86,7 +84,7 @@ interface Drag {
 
 const slotsOf = (queue: QueueEntry[], person: string) => queue.flatMap((entry, index) => entry.person === person ? [index] : [])
 
-export function QueuePanel({ queue: everyone, failed, issue, accounts = [], people = {}, stage, player = null, close, onFindTrack }: QueuePanelProps) {
+export function QueuePanel({ queue: everyone, failed, accounts = [], people = {}, stage, player = null, close, onFindTrack }: QueuePanelProps) {
   // Requests waiting for an account that's off sit in their own groups below
   // the turns; only the rest are in the list you reorder.
   const queue = useMemo(() => everyone.filter((entry) => !entry.waitingFor), [everyone])
@@ -335,7 +333,6 @@ export function QueuePanel({ queue: everyone, failed, issue, accounts = [], peop
         {close}
       </div>
       {stage && !searching && <QueueNow stage={stage} player={player} />}
-      {issue && <p role="status" className="mx-4 mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{issue}</p>}
       <p id="queue-reorder-help" className="sr-only">Drag to another one of your turns, or use the up and down arrow keys. Everyone else keeps their turn. Press Escape to cancel a drag.</p>
       <p aria-live="polite" className="sr-only">{announcement}</p>
       <div ref={scroller} data-queue-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-8">

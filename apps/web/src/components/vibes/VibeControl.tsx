@@ -53,7 +53,7 @@ export function VibeControl({ playback, player, queue }: VibeControlProps) {
     new Promise<boolean>((resolve) => {
       const ran = withName(() => choose.mutate(name, {
         onSuccess: () => resolve(true),
-        onError: (error) => { toast(error.message); resolve(false) },
+        onError: (error) => { toast.error(error.message, { id: "playback-action" }); resolve(false) },
       }))
       if (!ran) {
         setOpen(false)
@@ -65,7 +65,7 @@ export function VibeControl({ playback, player, queue }: VibeControlProps) {
     new Promise<boolean>((resolve) => {
       const ran = withName(() => play.mutate({ config, name }, {
         onSuccess: () => resolve(true),
-        onError: (error) => { toast(error.message); resolve(false) },
+        onError: (error) => { toast.error(error.message, { id: "playback-action" }); resolve(false) },
       }))
       if (!ran) {
         setStudio(false)

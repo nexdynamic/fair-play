@@ -89,7 +89,9 @@ const isMode = (value: unknown): value is PlaybackMode => MODES.some((mode) => m
 function parseCurrent(value: unknown): CurrentRequest | null {
   const entry = parseEntry(value)
   if (!entry || !isRecord(value)) return null
-  return { ...entry, observed: bool(value.observed), ...(typeof value.vibe === "string" && value.vibe ? { vibe: value.vibe } : {}) }
+  return { ...entry, observed: bool(value.observed),
+    ...(typeof value.waitingFor === "string" && value.waitingFor ? { waitingFor: value.waitingFor } : {}),
+    ...(typeof value.vibe === "string" && value.vibe ? { vibe: value.vibe } : {}) }
 }
 
 export function parseVibes(value: unknown): Vibe[] {
@@ -144,6 +146,7 @@ export function parseQueue(value: unknown): QueueResponse {
     } satisfies MusicAccount)).filter((account) => account.source),
     people: parsePeople(data.people),
     googleSignIn: bool(data.googleSignIn),
+    missingSources: list(data.missingSources).filter((s): s is string => typeof s === "string"),
     sources: list(data.sources).filter((s): s is string => typeof s === "string"),
     catalogue: list(data.catalogue ?? data.sources).filter((s): s is string => typeof s === "string"),
     playback: parsePlayback(data.playback),

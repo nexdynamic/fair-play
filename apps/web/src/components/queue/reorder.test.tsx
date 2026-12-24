@@ -14,7 +14,7 @@ const initial = queueBody({ queue: [entry(1, "me"), entry(2, "bob"), entry(3, "m
 const changed = queueBody({ queue: [entry(3, "me"), entry(2, "bob"), entry(1, "me"), entry(4, "bob"), entry(5, "me")] })
 function Queue() {
   const { data } = useQuery<QueueResponse>({ queryKey: keys.queue, queryFn: async () => { await Promise.resolve(); return parseQueue(initial) }, enabled: false })
-  return <QueuePanel queue={data?.queue ?? []} failed={[]} issue="" />
+  return <QueuePanel queue={data?.queue ?? []} failed={[]} />
 }
 function setup() {
   const client = testClient()
@@ -118,7 +118,7 @@ describe("requests waiting for an account", () => {
     client.setQueryData(keys.queue, parseQueue(body))
     function Waiting() {
       const { data } = useQuery<QueueResponse>({ queryKey: keys.queue, queryFn: () => parseQueue(body), enabled: false })
-      return <QueuePanel queue={data?.queue ?? []} failed={[]} issue="" accounts={data?.accounts} />
+      return <QueuePanel queue={data?.queue ?? []} failed={[]} accounts={data?.accounts} />
     }
     renderWith(<Waiting />, { client, identity: person("me", "Me") })
     expect(ids()).toEqual([1, 2, 3])

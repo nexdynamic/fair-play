@@ -43,6 +43,7 @@ type Playback struct {
 	persisted M
 	connected bool
 	radioSeed any
+	loads     loads
 	logf      func(format string, args ...any)
 }
 
@@ -190,6 +191,7 @@ func (e *Playback) Load() error {
 			if Str(Obj(state, "autoplay"), "kind") == "tidal-mix" {
 				state = With(state, "autoplay", nil, "enabled", false, "mode", "off", "phase", "disabled")
 			}
+			markLoadedLost(state)
 			e.s.restorePosition(state)
 			if radio := Obj(state, "autoplay"); radio != nil {
 				delete(radio, "sampled")
@@ -249,6 +251,7 @@ func isTransport(err error) bool { return errors.Is(err, ErrTransport) || IsVolu
 // Release gives Volumio back: the current request (if it never played) waits again.
 func (e *Playback) Release(message string) error {
 	e.s.Plays.Ending(e, releaseReason(message), "")
+	e.abandonLoad()
 	current := e.current()
 	if current != nil && !Bool(current, "observed") {
 		if _, err := e.setPlayed(current["id"], 0, ` AND played = 2`); err != nil {
@@ -612,6 +615,7 @@ func (e *Playback) observeSpotifyRadio(state, session M) (bool, error) {
 
 // Fail marks the current request failed; message is the reason shown beside its title.
 func (e *Playback) Fail(message string) error {
+	e.abandonLoad()
 	current := e.current()
 	if current != nil && Bool(current, "observed") {
 		e.s.Plays.Ending(e, "failed", "")
@@ -662,18 +666,18 @@ func (e *Playback) dispatchNext(stopIfEmpty bool) error {
 			if _, err := e.s.VolumioCommand("stop", nil); err != nil {
 				return err
 			}
-			e.Save("mode", "waiting", "current", nil, "message", "")
+			e.Save("mode", "waiting", "current", nil, "message", "", "error", "")
 			return nil
 		}
 		all, err := e.s.waiting()
 		if err != nil {
 			return err
 		}
-		message := Str(e.autoplay(), "message")
+		message := ""
 		if len(all) > 0 {
 			message = "Some queued requests are waiting for their music sources."
 		}
-		e.Save("mode", "waiting", "current", nil, "message", message)
+		e.Save("mode", "waiting", "current", nil, "message", message, "error", "")
 		return nil
 	}
 	if err := e.stopRadio(); err != nil {
@@ -813,7 +817,26 @@ func (e *Playback) resumeStream() error {
 
 func (e *Playback) startReserved(current M, updates ...any) error {
 	current = With(current, "dispatch_started", e.s.Mono(), "deadline", e.s.Wall()+40)
+	settle := e.loads.settle
+	e.loads.settle, e.loads.sendAt = false, 0
 	e.Save(append(updates, "current", current, "mode", "starting", "phase", "starting", "error", "", "message", "Loading "+Str(Obj(current, "track"), "title")+"…")...)
+	if settle {
+		e.loads.sendAt = e.s.Mono() + skipSettle
+		return nil
+	}
+	return e.sendReserved()
+}
+
+// sendReserved asks the player for the current track. It doesn't wait for the
+// track to start, so the gate is free for a skip while it loads: observe
+// confirms it, and CheckStartup retries it at its deadline.
+func (e *Playback) sendReserved() error {
+	current := e.current()
+	e.loads.sendAt = 0
+	if e.holdForSource(current) {
+		return nil
+	}
+	current = e.current()
 	err := func() error {
 		if e.s.isCatalogue(Str(Obj(current, "track"), "service")) {
 			prepared, err := e.s.Merge.Prepare(Str(Obj(current, "track"), "uri"))
@@ -828,7 +851,10 @@ func (e *Playback) startReserved(current M, updates ...any) error {
 		if err := e.configure(); err != nil {
 			return err
 		}
-		return e.s.PlayTrack(Obj(current, "track"))
+		if e.s.Live != nil {
+			e.fence = e.s.Live.Revision() // States from before the request say nothing about it.
+		}
+		return e.s.SendTrack(Obj(current, "track"))
 	}()
 	var source *SourceError
 	switch {
@@ -898,6 +924,9 @@ func (e *Playback) applyPresence(state M) (bool, error) {
 
 func (e *Playback) observe(state M) error {
 	state = e.s.SpotifyPlaybackState(state)
+	if handled, err := e.observeLateLoad(state); handled || err != nil {
+		return err
+	}
 	if handled, err := e.applyPresence(state); handled || err != nil {
 		return err
 	}
@@ -960,6 +989,7 @@ func (e *Playback) observe(state M) error {
 	switch {
 	case matches && status == "play":
 		if !Bool(current, "observed") {
+			e.logf("play_confirmed mono=%.6f request=%v waited=%.3f", e.s.Mono(), current["id"], e.s.Mono()-Num(current, "dispatch_started"))
 			if err := e.recordTurn(current); err != nil {
 				return err
 			}
@@ -972,6 +1002,7 @@ func (e *Playback) observe(state M) error {
 			duration = Num(track, "duration")
 		}
 		current = With(current, "observed", true, "seek", Num(state, "seek")/1000, "duration", duration, "stops", 0.0, "sampled", e.s.Mono(),
+			"lost", nil, "waitingFor", nil,
 			"retry_at", nil, "retry_reason", nil, "spotify_startup_timeout", nil, "spotify_recovering", nil, "spotify_wait_until", nil)
 		issue := Obj(e.state, "providerIssue")
 		if issue != nil && Str(issue, "service") == ServiceKey(Str(track, "service")) {
@@ -989,7 +1020,7 @@ func (e *Playback) observe(state M) error {
 			}
 		}
 	case matches && status == "pause":
-		e.Save("current", With(current, "retry_at", nil, "seek", Num(state, "seek")/1000, "sampled", nil), "mode", "paused", "message", "")
+		e.Save("current", With(current, "retry_at", nil, "lost", nil, "seek", Num(state, "seek")/1000, "sampled", nil), "mode", "paused", "message", "")
 	case !Bool(current, "observed"):
 		if !Truthy(current["retry_at"]) && e.s.Wall() >= Num(current, "deadline") {
 			if e.s.Live == nil {
@@ -1050,6 +1081,9 @@ func (e *Playback) recordTurn(current M) error {
 }
 
 func (e *Playback) observeStop(state, current, track M, matches bool) error {
+	if Obj(current, "lost") != nil && Str(e.state, "mode") == "playing" {
+		return e.resumeLost(current)
+	}
 	// A stop for another URI is not evidence that our request ended.
 	if Truthy(state["uri"]) && !matches {
 		return nil
@@ -1265,6 +1299,9 @@ func (e *Playback) ActionAs(action any, person string, skipAny bool) (M, error) 
 			e.Save("heldVibe", nil)
 			return nil
 		case "next", "pause", "resume":
+			if name == "next" && e.loading() {
+				return e.skipLoading()
+			}
 			if name == "next" {
 				e.s.Plays.Ending(e, "skipped", person)
 				e.noteVibeSkip()
@@ -1315,19 +1352,19 @@ func (e *Playback) ActionAs(action any, person string, skipAny bool) (M, error) 
 				return err
 			}
 			current := e.current()
-			if current == nil || !e.s.SameTrack(state, Obj(current, "track")) {
+			matches := current != nil && e.s.SameTrack(state, Obj(current, "track"))
+			if !matches && in(Str(state, "status"), "play", "pause") && e.lateLoad(state) < 0 && !e.loading() {
 				if err := e.Release("Playback changed outside the jukebox."); err != nil {
 					return err
 				}
 				return userErr("The jukebox no longer controls this track.")
 			}
 			if name == "next" {
-				if !Bool(current, "observed") {
-					if err := e.Fail("Skipped before it started."); err != nil {
-						return err
-					}
-				}
 				return e.dispatchNext(true)
+			}
+			if !matches {
+				// Between tracks nobody else has the speakers: keep control.
+				return userErr("The next track is still loading.")
 			}
 			command, mode := "play", "playing"
 			if name == "pause" {
@@ -1398,7 +1435,8 @@ func (e *Playback) HandleEvent(event Event) error {
 		}
 		if Bool(e.state, "enabled") {
 			current := e.current()
-			if current != nil && in(Str(state, "status"), "play", "pause") && !e.s.SameTrack(state, Obj(current, "track")) {
+			if current != nil && (Bool(current, "observed") || Bool(state, "volatile")) &&
+				in(Str(state, "status"), "play", "pause") && !e.s.SameTrack(state, Obj(current, "track")) {
 				// A queued old event must not release a newer reservation.
 				fresh, err := e.fresh()
 				if err != nil {
@@ -1475,11 +1513,12 @@ func (e *Playback) HandleEvent(event Event) error {
 			return e.armRadio(payload)
 		}
 	case "connection":
+		e.s.awaitSources(ServiceKey(Str(Obj(e.current(), "track"), "service")))
 		e.stateMu.Lock()
 		e.connected = false
 		state := e.state
 		if current := Obj(state, "current"); current != nil {
-			state = With(state, "current", With(current, "sampled", nil))
+			state = With(state, "current", With(e.markLost(current), "sampled", nil))
 		}
 		if radio := Obj(state, "autoplay"); radio != nil {
 			state = With(state, "autoplay", With(radio, "sampled", nil, "recovering", true))
@@ -1657,6 +1696,9 @@ func (e *Playback) step() (err error) {
 		err = e.CheckStartup()
 	}
 	if err != nil {
+		return err
+	}
+	if err := e.CheckSend(); err != nil {
 		return err
 	}
 	return e.CheckRetry()

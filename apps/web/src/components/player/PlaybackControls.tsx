@@ -14,15 +14,21 @@ export function PlaybackControls({ playback, player }: { playback: PlaybackState
   const rights = usePlaybackRights()
   const mutation = usePlaybackAction()
   const busy = mutation.isPending
-  const inFlight = useRef(false)
+  const skipping = busy && mutation.variables === "next"
+  const inFlight = useRef<{ action: PlaybackAction; count: number } | null>(null)
 
   const run = (action: PlaybackAction) => {
-    if (inFlight.current) return
+    // Skip can be pressed again while a skip is on its way; nothing else overlaps.
+    const pending = inFlight.current
+    if (pending && !(pending.action === "next" && action === "next")) return
     const ran = withName(() => {
-      inFlight.current = true
+      inFlight.current = { action, count: (pending?.count ?? 0) + 1 }
       void mutation.mutateAsync(action)
-        .catch((error: Error) => toast(error.message))
-        .finally(() => { inFlight.current = false })
+        .catch((error: Error) => toast.error(error.message, { id: "playback-action" })) // Repeats replace each other.
+        .finally(() => {
+          const left = (inFlight.current?.count ?? 1) - 1
+          inFlight.current = left > 0 ? { action, count: left } : null
+        })
     })
     if (!ran) toast("Add your name, then choose the control again.")
   }
@@ -58,8 +64,8 @@ export function PlaybackControls({ playback, player }: { playback: PlaybackState
               {paused ? <PlayIcon weight="fill" className="size-6" /> : <PauseIcon weight="fill" className="size-6" />}
             </StateTransition>
           </Button>
-          <Button variant="player" size="icon-xl" aria-label={radio ? "Skip radio" : "Skip to the next request"} disabled={!canSkip || (!busy && !radio && !playback.current)} aria-disabled={busy || undefined}
-            aria-busy={(busy && mutation.variables === "next") || undefined} onClick={() => run("next")}>
+          <Button variant="player" size="icon-xl" aria-label={radio ? "Skip radio" : "Skip to the next request"} disabled={!canSkip || (!busy && !radio && !playback.current)} aria-disabled={(busy && !skipping) || undefined}
+            aria-busy={skipping || undefined} onClick={() => run("next")}>
             <SkipForwardIcon weight="fill" className="size-4" />
           </Button>
           <Button variant="ghost" size="lg" className="text-muted-foreground hover:text-foreground" disabled={busy || !rights.control} onClick={() => run("release")}>
