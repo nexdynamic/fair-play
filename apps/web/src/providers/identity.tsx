@@ -16,7 +16,7 @@ import type { Identity } from "@/lib/api/types"
 import { keys } from "@/hooks/use-server"
 import { leaveFor } from "@/lib/navigate"
 
-export type Panel = "profile" | "settings" | "admin" | "library" | "search" | "like-sign-in"
+export type Panel = "profile" | "settings" | "admin" | "library" | "search" | "records" | "like-sign-in"
 
 interface IdentityContextValue {
   identity: Identity | null

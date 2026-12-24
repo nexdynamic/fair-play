@@ -10,6 +10,10 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
+// heardSeconds is how long a play was heard, held to its track's length: a
+// stalled player can sit on one song for hours.
+const heardSeconds = `CASE WHEN duration > 0 THEN min(listened, duration) ELSE min(listened, 10800) END`
+
 // myStats is one person's own numbers from the play log, for their profile:
 // what they requested and how it went, and what they did around the music.
 // Nobody else is named; office-wide stats are kept for Track Record.
@@ -36,7 +40,7 @@ func (s *Server) myStats(e *core.RequestEvent) (any, error) {
 		Genres    string  `db:"genres"`
 		Ending    string  `db:"ending"`
 	}
-	if err := s.db().NewQuery(`SELECT startedAt, listened, duration, trackKey, track, genres, ending FROM plays
+	if err := s.db().NewQuery(`SELECT startedAt, ` + heardSeconds + ` AS listened, duration, trackKey, track, genres, ending FROM plays
 		WHERE origin = 'request' AND person = {:person} AND startedAt >= {:since} ORDER BY startedAt`).
 		Bind(dbx.Params{"person": person, "since": since}).All(&rows); err != nil {
 		return nil, err
@@ -162,7 +166,7 @@ func (s *Server) myStats(e *core.RequestEvent) (any, error) {
 		_ = s.db().NewQuery(query).Bind(dbx.Params{"person": person, "since": since}).One(&row)
 		return row.N
 	}
-	office := scalar(`SELECT coalesce(sum(listened), 0) AS n FROM plays WHERE startedAt >= {:since} AND ending <> 'failed'`)
+	office := scalar(`SELECT coalesce(sum(` + heardSeconds + `), 0) AS n FROM plays WHERE startedAt >= {:since} AND ending <> 'failed' AND origin IN ('request', 'vibe')`)
 	share := 0.0
 	if office > 0 {
 		share = heard / office
@@ -177,7 +181,7 @@ func (s *Server) myStats(e *core.RequestEvent) (any, error) {
 		"first":         first,
 		"skipsMade":     scalar(`SELECT count(*) AS n FROM play_events WHERE kind = 'skip' AND person = {:person} AND at >= {:since}`),
 		"vibesStarted":  scalar(`SELECT count(*) AS n FROM play_events WHERE kind = 'vibe-on' AND person = {:person} AND at >= {:since}`),
-		"vibeHeard":     scalar(`SELECT coalesce(sum(listened), 0) AS n FROM plays WHERE vibeBy = {:person} AND startedAt >= {:since}`),
+		"vibeHeard":     scalar(`SELECT coalesce(sum(` + heardSeconds + `), 0) AS n FROM plays WHERE vibeBy = {:person} AND startedAt >= {:since}`),
 		"volumeChanges": scalar(`SELECT count(*) AS n FROM play_events WHERE kind = 'volume' AND person = {:person} AND at >= {:since}`),
 		"likesGiven":    scalar(`SELECT count(*) AS n FROM track_likes WHERE person = {:person} AND votedAt >= {:since}`),
 		"added":         scalar(`SELECT count(*) AS n FROM library_tracks WHERE addedBy = {:person} AND addedAt >= {:since} AND removed = 0`),

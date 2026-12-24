@@ -6,6 +6,7 @@ import { DownloadSimpleIcon, GoogleLogoIcon, SignOutIcon, UserCircleDashedIcon }
 import { toast } from "sonner"
 import { useState, type FormEvent } from "react"
 import { PersonAvatar } from "@/components/people/PersonAvatar"
+import { RecordsRow } from "@/components/record/Records"
 import { MyStatsView, PERIODS } from "@/components/stats/MyStats"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -32,6 +33,7 @@ export function ProfileDialog() {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
           <div className="mx-auto grid w-full max-w-[84rem] grid-cols-[minmax(0,1fr)] gap-12 px-5 pt-4 pb-[max(5rem,env(safe-area-inset-bottom))] sm:px-10">
             <Profile key={shown.id} me={shown} />
+            <RecordsRow />
             <section aria-labelledby="my-stats" className="grid grid-cols-[minmax(0,1fr)] gap-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="my-stats" className="font-heading text-[1.375rem] leading-tight">Stats</h2>

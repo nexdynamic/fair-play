@@ -16,13 +16,15 @@ import (
 // around it. Track Record and the stats are built from it.
 //
 //   - plays: one row per track heard. `origin` says who chose it (request,
-//     vibe, autoplay, outside); `ending` says how it stopped (finished,
-//     skipped, stopped, failed, takeover; "" while it plays) and `endedBy` who
-//     stopped it. `listened` is seconds heard, pauses excluded. Times are Unix
+//     vibe, autoplay, outside; a service's own radio carrying on after a Fair
+//     Play track is autoplay, like the radio Fair Play starts); `ending` says
+//     how it stopped (finished, skipped, stopped, failed, takeover; "" while
+//     it plays) and `endedBy` who stopped it. `listened` is seconds heard, pauses excluded. Times are Unix
 //     seconds, like the rest of the database. Rows rebuilt from requests made
 //     before the log existed are `estimated`.
 //   - play_events: start, release, skip, pause, resume, volume, like, unlike,
-//     vibe-on, vibe-off and takeover, with who did it and the play it touched.
+//     vibe-on, vibe-off, takeover and auto-stop, with who did it and the play
+//     it touched.
 const (
 	Plays      = "plays"
 	PlayEvents = "play_events"
@@ -42,12 +44,14 @@ type playLog struct {
 	loaded bool
 	stale  *openPlay // left open by the previous run, adopted if it is still playing
 	open   *openPlay
+	last   lastPlay
 	ending *playEnding
 	volume *volumeBurst
 }
 
 type openPlay struct {
 	id, ref, trackKey string
+	origin            string
 	track             M
 	startedAt         float64
 	duration          float64
@@ -56,6 +60,13 @@ type openPlay struct {
 	playing           bool
 	tickAt, savedAt   float64
 	peak              float64
+}
+
+// lastPlay is the play before the open one: whose it was tells a music
+// service carrying on by itself from somebody playing from their phone.
+type lastPlay struct {
+	origin, service, ending string
+	endedAt                 float64 // monotonic
 }
 
 // playEnding is why the play `ref` is about to end, when someone or something said so.
@@ -191,6 +202,10 @@ func (l *playLog) advance(now float64) {
 	o := l.open
 	if o.playing {
 		o.listened += math.Max(0, now-o.tickAt)
+		// A stalled player can say "play" for hours: nobody hears more of a track than there is.
+		if o.duration > 0 {
+			o.listened = math.Min(o.listened, o.duration)
+		}
 	}
 	o.tickAt = now
 }
@@ -212,7 +227,16 @@ func (l *playLog) start(now float64, h *heard) {
 	track := playTrack(h.track)
 	key, _ := likeIdentity(Str(track, "uri"), Str(track, "service"))
 	genres := l.genres(key)
-	o := &openPlay{id: newRecordID(), ref: h.ref, trackKey: key, track: h.track, startedAt: l.s.Wall(),
+	taken := false
+	if h.origin == "outside" {
+		if l.carriesOn(now, h) {
+			h.origin = "autoplay"
+		} else {
+			// One takeover for a stretch from outside, however many tracks it runs to.
+			taken = l.last.origin != "outside"
+		}
+	}
+	o := &openPlay{id: newRecordID(), ref: h.ref, origin: h.origin, trackKey: key, track: h.track, startedAt: l.s.Wall(),
 		duration: Num(track, "duration"), tickAt: now, savedAt: now, seekAt: now}
 	raw, _ := json.Marshal(track)
 	tags, _ := json.Marshal(genres)
@@ -224,9 +248,46 @@ func (l *playLog) start(now float64, h *heard) {
 			"genres": string(tags), "origin": h.origin, "request": int64(h.request), "person": h.person, "vibe": h.vibe,
 			"vibeBy": h.vibeBy, "session": l.s.SessionKey()})
 	l.open = o
-	if h.origin == "outside" {
+	if taken {
 		l.event("takeover", "", M{"title": track["title"], "artist": track["artist"]}, true)
 	}
+}
+
+// carriesOn reports whether music Fair Play didn't start is the service's own
+// radio following its last track: the same service, straight after a track
+// that played out.
+func (l *playLog) carriesOn(now float64, h *heard) bool {
+	played := l.last.origin == "autoplay" || (in(l.last.origin, "request", "vibe") && l.last.ending == "finished")
+	return played && l.last.ending != "takeover" &&
+		serviceOf(h.track) == l.last.service && now-l.last.endedAt <= carryGap
+}
+
+// serviceOf is a track's service; Spotify goes by two names.
+func serviceOf(track M) string {
+	if service := Str(track, "service"); service != "spotify" {
+		return service
+	}
+	return "spop"
+}
+
+// Outside reports whether what plays was put on from outside Fair Play.
+func (l *playLog) Outside() bool {
+	if l.off() {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open != nil && l.open.origin == "outside"
+}
+
+// Playing reports whether the log is following a play.
+func (l *playLog) Playing() bool {
+	if l.off() {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open != nil
 }
 
 // close ends the open play. A reason given beforehand wins unless the track
@@ -256,6 +317,7 @@ func (l *playLog) close(now float64, next *heard) {
 		ending = {:ending}, endedBy = {:by} WHERE id = {:id}`,
 		dbx.Params{"ended": l.s.Wall(), "listened": round1(o.listened), "duration": o.duration, "peak": o.peak,
 			"ending": reason, "by": by, "id": o.id})
+	l.last = lastPlay{origin: o.origin, service: serviceOf(o.track), ending: reason, endedAt: now}
 	l.open = nil
 }
 
@@ -268,6 +330,7 @@ func (l *playLog) load() {
 	var rows []struct {
 		ID        string  `db:"id"`
 		Ref       string  `db:"ref"`
+		Origin    string  `db:"origin"`
 		TrackKey  string  `db:"trackKey"`
 		Track     string  `db:"track"`
 		StartedAt float64 `db:"startedAt"`
@@ -276,7 +339,7 @@ func (l *playLog) load() {
 		Peak      float64 `db:"peakVolume"`
 	}
 	l.s.mu.RLock()
-	err := l.s.db().NewQuery(`SELECT id, ref, trackKey, track, startedAt, listened, duration, peakVolume FROM plays
+	err := l.s.db().NewQuery(`SELECT id, ref, origin, trackKey, track, startedAt, listened, duration, peakVolume FROM plays
 		WHERE endedAt = 0 ORDER BY startedAt DESC`).All(&rows)
 	l.s.mu.RUnlock()
 	if err != nil {
@@ -286,7 +349,7 @@ func (l *playLog) load() {
 	for i, row := range rows {
 		track := M{}
 		_ = json.Unmarshal([]byte(row.Track), &track)
-		o := &openPlay{id: row.ID, ref: row.Ref, trackKey: row.TrackKey, track: track, startedAt: row.StartedAt,
+		o := &openPlay{id: row.ID, ref: row.Ref, origin: row.Origin, trackKey: row.TrackKey, track: track, startedAt: row.StartedAt,
 			listened: row.Listened, duration: row.Duration, peak: row.Peak}
 		if i == 0 {
 			l.stale = o
@@ -298,6 +361,7 @@ func (l *playLog) load() {
 
 func (l *playLog) closeStale() {
 	l.endStale(l.stale)
+	l.last = lastPlay{origin: l.stale.origin, service: serviceOf(l.stale.track), endedAt: l.s.Mono()}
 	l.stale = nil
 }
 

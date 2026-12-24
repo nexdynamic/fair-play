@@ -6,11 +6,12 @@
  * re-flows smoothly instead of jumping. Radii are inline pixels so layout
  * transforms don't distort the pills.
  */
-import { GearSixIcon, BooksIcon, ListIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
+import { GearSixIcon, BooksIcon, ListIcon, MagnifyingGlassIcon, VinylRecordIcon } from "@phosphor-icons/react"
 import { AnimatePresence, m, type Transition } from "motion/react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { FairPlayMark } from "@/components/brand/fair-play-mark"
 import { PersonAvatar, personNote } from "@/components/people/PersonAvatar"
+import { useFreshRecord, useRecordAllowed } from "@/hooks/use-record"
 import { useIdentity } from "@/providers/identity"
 
 export type BarDensity = "full" | "compact" | "icon"
@@ -18,14 +19,14 @@ export type BarDensity = "full" | "compact" | "icon"
 /**
  * Bar content widths (px, padding excluded) at which the search pill sheds
  * detail. Measured: wordmark with mark 117, name and settings pill up to 186, "Up next" pill 84 plus a
- * 70px label, Office Likes 40, gaps 24; the search pill wants about 280 with its hint and 200
+ * 70px label, Library and Track Record 40 each, gaps 32; the search pill wants about 280 with its hint and 200
  * without. Decided from the bar's own width, never the search slot's, so a
  * step can't feed back into the next decision.
  */
 export function densityFor(width: number, hasQueueButton: boolean): BarDensity {
   const queue = hasQueueButton ? 154 : 0
-  if (width >= 644 + queue) return "full"
-  if (width >= 484 + queue) return "compact"
+  if (width >= 692 + queue) return "full"
+  if (width >= 532 + queue) return "compact"
   return "icon"
 }
 
@@ -49,6 +50,8 @@ interface TopBarProps {
 
 export function TopBar({ queueCount, showQueueToggle = true, queueOpen, onSearch, onQueue }: TopBarProps) {
   const { identity, setJoinOpen, panel, setPanel } = useIdentity()
+  const records = useRecordAllowed()
+  const freshRecord = useFreshRecord()
   const barRef = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(1440)
 
@@ -133,6 +136,22 @@ export function TopBar({ queueCount, showQueueToggle = true, queueOpen, onSearch
         >
           <BooksIcon className="size-5" aria-hidden="true" />
         </button>
+        {/* Phones find Track Record on the profile: their bar has no room for it. */}
+        {records && (
+          <button
+            id="records-trigger"
+            type="button"
+            aria-label={freshRecord ? "Track Record, new" : "Track Record"}
+            title="Track Record"
+            aria-haspopup="dialog"
+            aria-expanded={panel === "records"}
+            onClick={() => setPanel("records")}
+            className={`${pillClass} relative hidden size-10 justify-center rounded-full sm:flex`}
+          >
+            <VinylRecordIcon className="size-5" aria-hidden="true" />
+            {freshRecord && <span aria-hidden="true" className="absolute top-0.5 right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-background" />}
+          </button>
+        )}
         <m.div
           layout
           transition={LAYOUT}

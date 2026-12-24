@@ -23,6 +23,7 @@ const (
 	PlaybackSkip        = "playback.skip"        // anyone or own
 	PlaybackMaxVolume   = "playback.maxVolume"   // the loudest the player may be set
 	PlaybackAutoplay    = "playback.autoplay"    // radio continues after the last request
+	PlaybackStopTime    = "playback.stopTime"    // HH:MM on the instance clock music left on stops from; "" never
 	VibesDefault        = "vibes.default"        // the vibe each queue session starts with
 )
 
@@ -76,6 +77,9 @@ func playbackDefinitions() []Definition {
 			Default: SkipAnyone, Options: []string{SkipAnyone, SkipOwn}},
 		{Key: PlaybackMaxVolume, Kind: KindInt, Scope: Public, Label: "Maximum volume", Default: 100, Min: 1, Max: 100},
 		{Key: PlaybackAutoplay, Kind: KindBool, Scope: Public, Label: "Radio after the queue", Default: true},
+		{Key: PlaybackStopTime, Kind: KindString, Scope: Public, Label: "Stop for the day",
+			Description: "From this time, music stops after 30 minutes with nobody using it. Empty never stops it.",
+			Default:     "", Max: 5, Check: stopTime},
 		{Key: VibesDefault, Kind: KindString, Scope: Public, Label: "Default vibe",
 			Description: "“mix” for the whole library.", Default: "", Max: 80},
 	}
@@ -88,6 +92,18 @@ func clockTime(v any) (any, error) {
 	}
 	parsed, _ := ParseClock(v.(string))
 	return fmt.Sprintf("%02d:%02d", int(parsed.Hours()), int(parsed.Minutes())%60), nil
+}
+
+// stopTime is a clock time, or "" for never.
+func stopTime(v any) (any, error) {
+	if v.(string) == "" {
+		return "", nil
+	}
+	at, err := clockTime(v)
+	if err != nil {
+		return nil, &Invalid{Key: PlaybackStopTime, Msg: "Choose a time such as 18:30."}
+	}
+	return at, nil
 }
 
 // ParseClock reads HH:MM as the time after midnight.

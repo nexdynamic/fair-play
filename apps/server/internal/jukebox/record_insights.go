@@ -35,6 +35,7 @@ var detectors = []detector{
 	{"busiest-day", "clock", busiestDayCard, false},
 	{"loudest", "clock", loudestCard, false},
 	{"longest-run", "clock", longestRunCard, false},
+	{"empty-room", "clock", emptyRoomCard, false},
 
 	{"finished", "speakers", finishedCard, false},
 	{"most-skipped", "speakers", mostSkippedCard, false},
@@ -55,7 +56,18 @@ var detectors = []detector{
 	{"badges", "people", badgesCard, false},
 
 	{"you", "you", youCard, false},
-	{"you-tops", "you", youTopsCard, false},
+	{"you-quiet", "you", youQuietCard, false},
+	{"you-artist", "you", youArtistCard, false},
+	{"you-songs", "you", youSongsCard, false},
+	{"you-sound", "you", youSoundCard, false},
+	{"you-clock", "you", youClockCard, false},
+	{"you-days", "you", youDaysCard, false},
+	{"you-finds", "you", youFindsCard, false},
+	{"you-hearts", "you", youHeartsCard, false},
+	{"you-skips", "you", youSkipsCard, false},
+	{"you-twin", "you", youTwinCard, false},
+	{"you-change", "you", youChangeCard, false},
+	{"you-persona", "you", youPersonaCard, false},
 
 	{"wrap", "wrap", wrapCard, true},
 }
@@ -81,10 +93,23 @@ func airtimeCard(_ *Server, l *ledger) *RecordCard {
 	for _, p := range l.played {
 		played += math.Max(p.Duration, p.Listened)
 	}
-	return &RecordCard{Data: M{
+	data := M{
 		"heard": math.Round(l.heard()), "played": math.Round(played), "tracks": len(l.played),
 		"artists": len(artists), "people": len(people), "days": l.days,
-	}}
+	}
+	if before := l.previous.comparable(); before > 0 {
+		data["before"] = math.Round(before)
+	}
+	return &RecordCard{Data: data}
+}
+
+// comparable is how long the stretch before was heard for, or 0 when it is
+// missing or began partway through.
+func (l *ledger) comparable() float64 {
+	if l == nil || len(l.played) < 20 || dayCount(l.from, l.played[0].at) > 7 {
+		return 0
+	}
+	return l.heard()
 }
 
 func openerCard(s *Server, l *ledger) *RecordCard {
@@ -107,31 +132,31 @@ func openerCard(s *Server, l *ledger) *RecordCard {
 // ── The music ──────────────────────────────────────────────────────────────
 
 func topArtistCard(s *Server, l *ledger) *RecordCard {
-	artists := tally(l.played, func(p *ledgerPlay) string { return p.artist }, nil)
+	artists := tally(l.chosen, func(p *ledgerPlay) string { return p.artist }, nil)
 	if len(artists) < 2 || artists[0].n < 3 {
 		return nil
 	}
 	top := artists[0]
-	share := top.n / float64(len(l.played))
+	share := top.n / float64(len(l.chosen))
 	runners := []M{}
 	for _, a := range artists[1:min(4, len(artists))] {
-		runners = append(runners, M{"name": Str(a.first.track, "artist"), "plays": a.n})
+		runners = append(runners, M{"name": l.artistName(a.key), "plays": a.n})
 	}
 	return &RecordCard{Score: 0.5 + share + (top.n-artists[1].n)/top.n*0.3, Data: M{
-		"name": Str(top.first.track, "artist"), "plays": top.n, "share": share,
+		"name": l.artistName(top.key), "plays": top.n, "share": share,
 		"art": s.artOf(top.first.track), "runnersUp": runners,
 	}}
 }
 
 func topTrackCard(s *Server, l *ledger) *RecordCard {
-	tracks := tally(l.played, func(p *ledgerPlay) string { return p.key }, nil)
+	tracks := tally(l.chosen, func(p *ledgerPlay) string { return p.song }, nil)
 	if len(tracks) < 2 || tracks[0].n < 2 {
 		return nil
 	}
 	top := tracks[0]
 	requested := 0
-	for _, p := range l.played {
-		if p.key == top.key && p.Origin == "request" {
+	for _, p := range l.chosen {
+		if p.song == top.key && p.Origin == "request" {
 			requested++
 		}
 	}
@@ -148,7 +173,7 @@ func topTrackCard(s *Server, l *ledger) *RecordCard {
 }
 
 func topAlbumsCard(s *Server, l *ledger) *RecordCard {
-	albums := tally(l.played, func(p *ledgerPlay) string {
+	albums := tally(l.chosen, func(p *ledgerPlay) string {
 		album := strings.TrimSpace(Str(p.track, "album"))
 		if album == "" {
 			return ""
@@ -173,7 +198,7 @@ func genresCard(_ *Server, l *ledger) *RecordCard {
 	weights := map[string]float64{}
 	names := map[string]string{}
 	tagged := 0
-	for _, p := range l.played {
+	for _, p := range l.chosen {
 		if len(p.genres) == 0 {
 			continue
 		}
@@ -213,7 +238,7 @@ func genresCard(_ *Server, l *ledger) *RecordCard {
 }
 
 func oneAndDoneCard(_ *Server, l *ledger) *RecordCard {
-	artists := tally(l.played, func(p *ledgerPlay) string { return p.artist }, nil)
+	artists := tally(l.chosen, func(p *ledgerPlay) string { return p.artist }, nil)
 	if len(artists) < 12 {
 		return nil
 	}
@@ -236,7 +261,7 @@ func discoveriesCard(s *Server, l *ledger) *RecordCard {
 	finders := map[string]int{}
 	arts := []string{}
 	count := 0
-	for _, p := range l.played {
+	for _, p := range l.chosen {
 		if seen[p.artist] || p.artist == "" {
 			continue
 		}
@@ -284,6 +309,22 @@ func sortedKeys(counts map[string]int) []string {
 
 // ── The clock ──────────────────────────────────────────────────────────────
 
+// clocked are the picks whose time of day is known. A play rebuilt from a
+// request sits at the moment it was asked for, so an album queued at once
+// would make its hour look busy; those only count when there is little else.
+func (l *ledger) clocked() []*ledgerPlay {
+	var live []*ledgerPlay
+	for _, p := range l.chosen {
+		if !p.Estimated {
+			live = append(live, p)
+		}
+	}
+	if len(live)*4 >= len(l.chosen) {
+		return live
+	}
+	return l.chosen
+}
+
 func hourCounts(plays []*ledgerPlay) []float64 {
 	hours := make([]float64, 24)
 	for _, p := range plays {
@@ -293,10 +334,11 @@ func hourCounts(plays []*ledgerPlay) []float64 {
 }
 
 func peakHourCard(_ *Server, l *ledger) *RecordCard {
-	if len(l.played) < 15 {
+	plays := l.clocked()
+	if len(plays) < 15 {
 		return nil
 	}
-	hours := hourCounts(l.played)
+	hours := hourCounts(plays)
 	from, to := officeHours(hours)
 	peak, quiet := from, -1
 	for h := from; h <= to; h++ {
@@ -315,7 +357,7 @@ func peakHourCard(_ *Server, l *ledger) *RecordCard {
 	// The quietest weekday hour across a few weeks: a slot nobody fills.
 	if l.days >= 14 {
 		slots := map[[2]int]int{}
-		for _, p := range l.played {
+		for _, p := range plays {
 			if wd := p.at.Weekday(); wd >= time.Monday && wd <= time.Friday {
 				slots[[2]int{int(wd), p.at.Hour()}]++
 			}
@@ -331,14 +373,14 @@ func peakHourCard(_ *Server, l *ledger) *RecordCard {
 		}
 		data["quietSlot"] = M{"weekday": best[0], "hour": best[1], "plays": slots[best]}
 	}
-	mean := float64(len(l.played)) / float64(to-from+1)
+	mean := float64(len(plays)) / float64(to-from+1)
 	return &RecordCard{Score: 0.3 + math.Min(0.6, (hours[peak]/mean-1)*0.4), Data: data}
 }
 
 func genreClockCard(_ *Server, l *ledger) *RecordCard {
 	byHour := map[int]map[string]int{}
 	names := map[string]string{}
-	for _, p := range l.played {
+	for _, p := range l.clocked() {
 		if len(p.genres) == 0 {
 			continue
 		}
@@ -375,8 +417,20 @@ func weekdaysCard(_ *Server, l *ledger) *RecordCard {
 		return nil
 	}
 	counts := make([]float64, 7) // Monday first
+	dates := make([]map[string]bool, 7)
 	for _, p := range l.played {
-		counts[(int(p.at.Weekday())+6)%7]++
+		d := (int(p.at.Weekday()) + 6) % 7
+		if dates[d] == nil {
+			dates[d] = map[string]bool{}
+		}
+		counts[d]++
+		dates[d][p.day] = true
+	}
+	// What a usual one plays, so a month with five Tuesdays doesn't favour them.
+	for d := range counts {
+		if n := len(dates[d]); n > 0 {
+			counts[d] = math.Round(counts[d]/float64(n)*10) / 10
+		}
 	}
 	top, bottom := 0, -1
 	for d := 0; d < 5; d++ {
@@ -534,26 +588,39 @@ func longestRunCard(_ *Server, l *ledger) *RecordCard {
 
 // ── Behind the speakers ────────────────────────────────────────────────────
 
+// picks are the requests and vibe tracks that played, however briefly.
+func (l *ledger) picks() []*ledgerPlay {
+	var out []*ledgerPlay
+	for _, p := range l.played {
+		if p.picked() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func finishedCard(_ *Server, l *ledger) *RecordCard {
-	if len(l.played) < 10 {
+	picks := l.picks()
+	if len(picks) < 10 {
 		return nil
 	}
-	finished := 0
-	for _, p := range l.played {
+	finished, listened := 0, 0.0
+	for _, p := range picks {
+		listened += p.Listened
 		if p.Ending == "finished" {
 			finished++
 		}
 	}
-	share := float64(finished) / float64(len(l.played))
+	share := float64(finished) / float64(len(picks))
 	return &RecordCard{Score: 0.3 + math.Abs(share-0.6), Data: M{
-		"share": share, "finished": finished, "plays": len(l.played),
-		"averageListen": math.Round(l.heard() / float64(len(l.played))),
+		"share": share, "finished": finished, "plays": len(picks),
+		"averageListen": math.Round(listened / float64(len(picks))),
 	}}
 }
 
 func mostSkippedCard(s *Server, l *ledger) *RecordCard {
-	skips := 0
-	for _, p := range l.played {
+	picks, skips := l.picks(), 0
+	for _, p := range picks {
 		if p.Ending == "skipped" {
 			skips++
 		}
@@ -561,17 +628,17 @@ func mostSkippedCard(s *Server, l *ledger) *RecordCard {
 	if skips < 3 {
 		return nil
 	}
-	tracks := tally(l.played, func(p *ledgerPlay) string {
+	tracks := tally(picks, func(p *ledgerPlay) string {
 		if p.Ending == "skipped" {
 			return p.key
 		}
 		return ""
 	}, nil)
-	data := M{"skips": skips, "share": float64(skips) / float64(len(l.played))}
+	data := M{"skips": skips, "share": float64(skips) / float64(len(picks))}
 	score := 0.25
 	if top := tracks[0]; top.n >= 2 {
 		requested, listened := 0, 0.0
-		for _, p := range l.played {
+		for _, p := range picks {
 			if p.key == top.key {
 				if p.Origin == "request" {
 					requested++
@@ -665,34 +732,72 @@ func originsCard(_ *Server, l *ledger) *RecordCard {
 }
 
 func takeoversCard(_ *Server, l *ledger) *RecordCard {
-	count := 0
-	weekdays := make([]int, 7)
-	for _, e := range l.events {
-		if e.Kind == "takeover" {
-			count++
-			weekdays[(int(time.Unix(int64(e.At), 0).In(l.zone).Weekday())+6)%7]++
-		}
-	}
-	outside := 0.0
+	seconds := 0.0
 	for _, p := range l.played {
 		if p.Origin == "outside" {
-			outside += p.Listened
+			seconds += p.Listened
 		}
 	}
-	if count < 2 && outside < 20*60 {
+	count := len(l.outside)
+	if count < 2 {
 		return nil
 	}
+	weekdays := make([]int, 7)
 	busiest := 0
+	for _, p := range l.outside {
+		weekdays[(int(p.at.Weekday())+6)%7]++
+	}
 	for d := range weekdays {
 		if weekdays[d] > weekdays[busiest] {
 			busiest = d
 		}
 	}
-	data := M{"count": count, "seconds": math.Round(outside)}
+	data := M{"count": count, "seconds": math.Round(seconds)}
 	if count >= 3 && float64(weekdays[busiest]) >= float64(count)*0.4 {
 		data["weekday"] = busiest
 	}
 	return &RecordCard{Score: 0.3 + math.Min(0.5, float64(count)/20), Data: data}
+}
+
+// emptyRoomCard owns up to what the other cards leave out: the music that
+// played on after everyone had gone, and the night it went on longest.
+func emptyRoomCard(s *Server, l *ledger) *RecordCard {
+	total := 0.0
+	type stretch struct {
+		first, last *ledgerPlay
+		seconds     float64
+		tracks      int
+	}
+	var stretches []*stretch
+	for _, p := range l.left {
+		total += p.Listened
+		if n := len(stretches); n > 0 && p.StartedAt-stretches[n-1].last.EndedAt <= 3600 {
+			run := stretches[n-1]
+			run.last, run.seconds, run.tracks = p, run.seconds+p.Listened, run.tracks+1
+			continue
+		}
+		stretches = append(stretches, &stretch{p, p, p.Listened, 1})
+	}
+	if total < 3600 {
+		return nil
+	}
+	nights, longest := 0, stretches[0]
+	for _, run := range stretches {
+		if run.seconds >= 1800 {
+			nights++
+		}
+		if run.seconds > longest.seconds {
+			longest = run
+		}
+	}
+	data := M{"seconds": math.Round(total), "nights": nights, "start": longest.first.StartedAt, "end": longest.last.EndedAt,
+		"longest": math.Round(longest.seconds), "tracks": longest.tracks}
+	if longest.first.Vibe != "" {
+		data["vibe"] = longest.first.Vibe
+	} else if artist := longest.first.artist; artist != "" {
+		data["artist"] = l.artistName(artist)
+	}
+	return &RecordCard{Score: 0.4 + math.Min(0.4, total/(24*3600)*0.4), Data: data}
 }
 
 func onRepeatCard(s *Server, l *ledger) *RecordCard {
@@ -701,12 +806,12 @@ func onRepeatCard(s *Server, l *ledger) *RecordCard {
 	}
 	daysOf := map[string]map[string]bool{}
 	firsts := map[string]*ledgerPlay{}
-	for _, p := range l.played {
-		if daysOf[p.key] == nil {
-			daysOf[p.key] = map[string]bool{}
-			firsts[p.key] = p
+	for _, p := range l.chosen {
+		if daysOf[p.song] == nil {
+			daysOf[p.song] = map[string]bool{}
+			firsts[p.song] = p
 		}
-		daysOf[p.key][p.day] = true
+		daysOf[p.song][p.day] = true
 	}
 	bestKey, bestRun, bestFrom, bestTo := "", 0, "", ""
 	for key, days := range daysOf {
@@ -749,7 +854,7 @@ func comebackCard(s *Server, l *ledger) *RecordCard {
 	for k, v := range l.trackLast {
 		last[k] = v
 	}
-	for _, p := range l.played {
+	for _, p := range l.chosen {
 		if p.TrackKey == "" {
 			continue
 		}
@@ -788,7 +893,7 @@ func (s *Server) trackByKey(l *ledger, key string) M {
 	if err := s.db().NewQuery(`SELECT track FROM library_tracks WHERE trackKey = {:key} LIMIT 1`).Bind(dbx.Params{"key": key}).One(&row); err == nil {
 		track := M{}
 		if json.Unmarshal([]byte(row.Track), &track) == nil {
-			return M{"title": Str(track, "title"), "artist": Str(track, "artist"), "art": s.artOf(M{"art": firstNonEmpty(Str(track, "albumart"), Str(track, "art"))})}
+			return M{"title": cleanTitle(Str(track, "title")), "artist": cleanArtist(Str(track, "artist")), "art": s.artOf(M{"art": firstNonEmpty(Str(track, "albumart"), Str(track, "art"))})}
 		}
 	}
 	return nil
@@ -826,20 +931,24 @@ func mostLikedCard(s *Server, l *ledger) *RecordCard {
 		}
 	}
 	data := M{"track": top, "likes": counts[keys[0]], "total": len(l.likes), "runnersUp": runners}
-	taken := 0
+	// Taken back for good: a like given again since doesn't count.
+	still, taken := map[string]bool{}, map[string]bool{}
+	for _, like := range l.tasteLikes {
+		still[like.Person+like.TrackKey] = true
+	}
 	for _, e := range l.events {
-		if e.Kind == "unlike" {
-			taken++
+		if like := e.Person + Str(e.data, "trackKey"); e.Kind == "unlike" && !still[like] {
+			taken[like] = true
 		}
 	}
-	if taken > 0 {
-		data["unliked"] = taken
+	if len(taken) > 0 {
+		data["unliked"] = len(taken)
 	}
 	return &RecordCard{Score: 0.35 + math.Min(0.5, float64(counts[keys[0]])/10), Data: data}
 }
 
 func sourcesCard(_ *Server, l *ledger) *RecordCard {
-	services := tally(l.played, func(p *ledgerPlay) string { return Str(p.track, "service") }, nil)
+	services := tally(l.chosen, func(p *ledgerPlay) string { return Str(p.track, "service") }, nil)
 	failed := tally(l.all, func(p *ledgerPlay) string {
 		if p.Ending == "failed" {
 			return firstNonEmpty(Str(p.track, "service"), "unknown")
@@ -948,15 +1057,8 @@ func (w *listener) topArtist() (string, int) {
 	return best, n
 }
 
-// artistName finds how an artist is written, from a lower-cased key.
-func (l *ledger) artistName(key string) string {
-	for _, p := range l.played {
-		if p.artist == key {
-			return Str(p.track, "artist")
-		}
-	}
-	return key
-}
+// artistName is how an artist is written, from their key.
+func (l *ledger) artistName(key string) string { return firstNonEmpty(l.artistNames[key], key) }
 
 func listenersCard(_ *Server, l *ledger) *RecordCard {
 	people := l.listeners()
@@ -1126,70 +1228,9 @@ func trendsetterCard(s *Server, l *ledger) *RecordCard {
 		return nil
 	}
 	return &RecordCard{Score: 0.45 + math.Min(0.5, float64(len(bestFollowers))*0.12), Data: M{
-		"name": l.name(best.Person), "artist": Str(best.track, "artist"), "at": best.StartedAt,
+		"name": l.name(best.Person), "artist": l.artistName(best.artist), "at": best.StartedAt,
 		"art": s.artOf(best.track), "followers": bestFollowers[:min(5, len(bestFollowers))],
 	}}
-}
-
-func twinsCard(_ *Server, l *ledger) *RecordCard {
-	var people []*listener
-	for _, w := range l.listeners() {
-		if len(w.requests) >= 6 && len(w.artists) >= 5 {
-			people = append(people, w)
-		}
-	}
-	if len(people) < 2 {
-		return nil
-	}
-	type pair struct {
-		a, b   *listener
-		score  float64
-		shared int
-	}
-	var best, apart *pair
-	for i := 0; i < len(people); i++ {
-		for j := i + 1; j < len(people); j++ {
-			score, shared := overlap(people[i].artistSet(), people[j].artistSet())
-			p := &pair{people[i], people[j], score, shared}
-			if best == nil || score > best.score {
-				best = p
-			}
-			if shared == 0 && len(people[i].artists) >= 10 && len(people[j].artists) >= 10 &&
-				(apart == nil || len(p.a.artists)+len(p.b.artists) > len(apart.a.artists)+len(apart.b.artists)) {
-				apart = p
-			}
-		}
-	}
-	if best == nil || best.shared < 2 {
-		return nil
-	}
-	data := M{"a": l.name(best.a.id), "b": l.name(best.b.id), "overlap": best.score, "shared": best.shared}
-	// A few of the artists they share, most requested first.
-	type sharedArtist struct {
-		key string
-		n   int
-	}
-	var common []sharedArtist
-	for a, n := range best.a.artists {
-		if m := best.b.artists[a]; m > 0 {
-			common = append(common, sharedArtist{a, n + m})
-		}
-	}
-	sort.Slice(common, func(i, j int) bool {
-		if common[i].n != common[j].n {
-			return common[i].n > common[j].n
-		}
-		return common[i].key < common[j].key
-	})
-	names := []string{}
-	for _, c := range common[:min(3, len(common))] {
-		names = append(names, l.artistName(c.key))
-	}
-	data["artists"] = names
-	if apart != nil && apart != best {
-		data["apart"] = M{"a": l.name(apart.a.id), "b": l.name(apart.b.id)}
-	}
-	return &RecordCard{Score: 0.4 + math.Min(0.5, best.score), Data: data}
 }
 
 // coincidencesCard finds the small, unplanned overlaps: two people asking
@@ -1208,7 +1249,7 @@ func coincidencesCard(s *Server, l *ledger) *RecordCard {
 			if b.StartedAt-a.StartedAt > 3*3600 {
 				break
 			}
-			if a.key == b.key && a.Person != b.Person && (jinxA == nil || b.StartedAt-a.StartedAt < jinxB.StartedAt-jinxA.StartedAt) {
+			if a.song == b.song && a.Person != b.Person && (jinxA == nil || b.StartedAt-a.StartedAt < jinxB.StartedAt-jinxA.StartedAt) {
 				jinxA, jinxB = a, b
 			}
 		}
@@ -1238,19 +1279,19 @@ func coincidencesCard(s *Server, l *ledger) *RecordCard {
 		for _, p := range l.played[bestStart : bestStart+bestLen] {
 			names = append(names, l.name(p.Person))
 		}
-		items = append(items, M{"kind": "relay", "artist": Str(l.played[bestStart].track, "artist"), "people": names,
+		items = append(items, M{"kind": "relay", "artist": l.artistName(l.played[bestStart].artist), "people": names,
 			"at": l.played[bestStart].StartedAt, "art": s.artOf(l.played[bestStart].track)})
 	}
 
 	// Echo: the same track a week later, within half an hour of the same time.
 	var echo *ledgerPlay
-	for i, a := range l.played {
-		for _, b := range l.played[i+1:] {
+	for i, a := range l.chosen {
+		for _, b := range l.chosen[i+1:] {
 			gap := b.StartedAt - a.StartedAt
 			if gap > 7*86400+1800 {
 				break
 			}
-			if a.key == b.key && gap >= 7*86400-1800 {
+			if a.song == b.song && gap >= 7*86400-1800 {
 				echo = b
 				break
 			}
@@ -1323,99 +1364,24 @@ func badgesCard(_ *Server, l *ledger) *RecordCard {
 	add("skip-happy", counts("skip"), 5, func(n float64) M { return M{"count": n} })
 	add("vibe-curator", vibeSeconds, 3600, func(n float64) M { return M{"seconds": math.Round(n)} })
 	add("volume-dj", counts("volume"), 5, func(n float64) M { return M{"count": n} })
-	add("big-heart", counts("like"), 5, func(n float64) M { return M{"count": n} })
+	likes := map[string]float64{}
+	for _, like := range l.likes {
+		likes[like.Person]++
+	}
+	add("big-heart", likes, 5, func(n float64) M { return M{"count": n} })
 	if len(badges) < 3 {
 		return nil
 	}
 	return &RecordCard{Score: 0.45 + float64(len(badges))*0.05, Data: M{"badges": badges}}
 }
 
-// ── You ────────────────────────────────────────────────────────────────────
-
-func (l *ledger) viewerListener() (*listener, int, []*listener) {
-	people := l.listeners()
-	sort.SliceStable(people, func(i, j int) bool { return heardOf(people[i]) > heardOf(people[j]) })
-	for i, w := range people {
-		if w.id == l.viewer {
-			return w, i + 1, people
-		}
-	}
-	return nil, 0, people
-}
-
-func heardOf(w *listener) float64 {
-	sum := 0.0
-	for _, p := range w.requests {
-		sum += p.Listened
-	}
-	return sum
-}
-
-func youCard(_ *Server, l *ledger) *RecordCard {
-	me, rank, people := l.viewerListener()
-	if me == nil {
-		return nil
-	}
-	heard := heardOf(me)
-	data := M{"name": l.name(me.id), "requests": len(me.requests), "heard": math.Round(heard),
-		"share": heard / math.Max(1, l.heard()), "rank": rank, "of": len(people)}
-	if rank > 1 {
-		data["ahead"] = l.name(people[rank-2].id)
-	}
-	return &RecordCard{Score: 0.9, Data: data}
-}
-
-func youTopsCard(s *Server, l *ledger) *RecordCard {
-	me, _, people := l.viewerListener()
-	if me == nil || len(me.requests) < 3 {
-		return nil
-	}
-	data := M{"name": l.name(me.id), "artists": len(me.artists)}
-	artists := tally(me.requests, func(p *ledgerPlay) string { return p.artist }, nil)
-	data["topArtist"] = M{"name": Str(artists[0].first.track, "artist"), "plays": artists[0].n, "art": s.artOf(artists[0].first.track)}
-	tracks := tally(me.requests, func(p *ledgerPlay) string { return p.key }, nil)
-	data["topTrack"] = M{"track": s.trackRef(tracks[0].first), "plays": tracks[0].n}
-	genres := tally(me.requests, func(p *ledgerPlay) string {
-		if len(p.genres) == 0 {
-			return ""
-		}
-		return p.genres[0]
-	}, nil)
-	if len(genres) > 0 {
-		data["topGenre"] = genres[0].key
-	}
-	skipped := countWhere(me.requests, func(p *ledgerPlay) bool { return p.Ending == "skipped" })
-	data["skipped"] = float64(skipped) / float64(len(me.requests))
-	likes := 0
-	for _, like := range l.likes {
-		if like.Person == me.id {
-			likes++
-		}
-	}
-	data["likesGiven"] = likes
-	var twin *listener
-	bestOverlap := 0.0
-	for _, w := range people {
-		if w.id == me.id || len(w.artists) < 3 {
-			continue
-		}
-		if match, shared := overlap(me.artistSet(), w.artistSet()); shared >= 2 && match > bestOverlap {
-			twin, bestOverlap = w, match
-		}
-	}
-	if twin != nil {
-		data["twin"] = M{"name": l.name(twin.id), "overlap": bestOverlap}
-	}
-	return &RecordCard{Score: 0.8, Data: data}
-}
-
 // ── Wrap ───────────────────────────────────────────────────────────────────
 
-func wrapCard(_ *Server, l *ledger) *RecordCard {
+func wrapCard(s *Server, l *ledger) *RecordCard {
 	data := M{"heard": math.Round(l.heard()), "tracks": len(l.played), "days": l.days,
 		"from": l.from.Format("2006-01-02"), "to": l.to.AddDate(0, 0, -1).Format("2006-01-02")}
-	if artists := tally(l.played, func(p *ledgerPlay) string { return p.artist }, nil); len(artists) > 0 {
-		data["topArtist"] = Str(artists[0].first.track, "artist")
+	if artists := tally(l.chosen, func(p *ledgerPlay) string { return p.artist }, nil); len(artists) > 0 {
+		data["topArtist"] = l.artistName(artists[0].key)
 	}
 	if days := tally(l.played, func(p *ledgerPlay) string { return p.day }, nil); len(days) > 1 {
 		data["busiestDay"] = days[0].key
@@ -1429,7 +1395,19 @@ func wrapCard(_ *Server, l *ledger) *RecordCard {
 	if len(vibes) > 0 {
 		data["topVibe"] = vibes[0].key
 	}
-	finished := countWhere(l.played, func(p *ledgerPlay) bool { return p.Ending == "finished" })
-	data["finished"] = float64(finished) / float64(len(l.played))
+	if picks := l.picks(); len(picks) > 0 {
+		finished := countWhere(picks, func(p *ledgerPlay) bool { return p.Ending == "finished" })
+		data["finished"] = float64(finished) / float64(len(picks))
+	}
+	arts := []string{}
+	for _, a := range tally(l.chosen, func(p *ledgerPlay) string { return p.artist }, nil) {
+		if art := s.artOf(a.first.track); art != "" && !containsString(arts, art) {
+			arts = append(arts, art)
+		}
+		if len(arts) == 9 {
+			break
+		}
+	}
+	data["art"] = arts
 	return &RecordCard{Score: 1, Data: data}
 }

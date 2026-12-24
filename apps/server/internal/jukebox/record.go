@@ -6,7 +6,9 @@ package jukebox
 //  1. loadLedger reads everything the play log knows about the range in a
 //     handful of queries (plays, events, likes, library additions, names),
 //     plus what it needs from before the range to tell new from familiar
-//     (when each artist was first heard, when each track last played).
+//     (when each artist was first heard, when each track last played) and to
+//     know people's tastes. It settles the plays first (record_clean.go):
+//     music nobody chose or nobody was there for doesn't make the numbers.
 //  2. Detectors (one per card kind, in record_insights.go) each look for one
 //     kind of story in the ledger: a peak hour, a comeback, two people with
 //     the same taste, a coincidence. A detector returns nothing when the data
@@ -27,7 +29,6 @@ import (
 	"hash/fnv"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
@@ -54,13 +55,15 @@ type ledgerPlay struct {
 	EndedBy    string  `db:"endedBy"`
 	PeakVolume float64 `db:"peakVolume"`
 	// Rebuilt from requests made before the log existed: start is when it was requested.
-	Estimated bool `db:"estimated"`
+	Estimated bool    `db:"estimated"`
+	Request   float64 `db:"request"`
 
 	track  M
 	genres []string
 	at     time.Time
 	day    string
-	artist string // lower-cased, for grouping
+	artist string // for grouping (artistKeys)
+	song   string // for grouping (songKey)
 	key    string // trackKey, or title and artist when there is none
 }
 
@@ -84,10 +87,18 @@ type ledger struct {
 	days     int
 	viewer   string
 	all      []*ledgerPlay // every play in the range, failed ones too
-	played   []*ledgerPlay // the ones that played
+	played   []*ledgerPlay // the ones that played with people around
+	chosen   []*ledgerPlay // of those, what somebody picked and really heard
+	left     []*ledgerPlay // what played to an empty room
+	outside  []*ledgerPlay // where each stretch from outside Fair Play began
 	events   []ledgerEvent
 	likes    []ledgerLike
-	added    []struct {
+	// Requests really heard since tasteFrom, and the likes given since then:
+	// what the range alone is often too short to show about someone's taste.
+	tastes     []*ledgerPlay
+	tasteLikes []ledgerLike
+	previous   *ledger // the stretch before this one, for comparison, or nil
+	added      []struct {
 		AddedBy string  `db:"addedBy"`
 		AddedAt float64 `db:"addedAt"`
 	}
@@ -102,6 +113,8 @@ type ledger struct {
 	zone        *time.Location // the instance's clock
 	// Artwork from the library, for plays logged without any.
 	libraryArt map[string]string
+	// How artists are written, by their key.
+	artistNames map[string]string
 }
 
 // RecordCard is one card of the story.
@@ -124,11 +137,19 @@ func (s *Server) record(e *core.RequestEvent) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := s.loadLedger(from, to, e.Auth.Id)
+	l, err := s.ledger(from, to)
 	if err != nil {
 		return nil, err
 	}
-	return s.buildDeck(l), nil
+	// The ledger is shared; the viewer and the comparison are this story's own.
+	mine := *l
+	mine.viewer = e.Auth.Id
+	if before, until, ok := previousRange(from, to); ok && l.history {
+		if mine.previous, err = s.ledger(before, until); err != nil {
+			return nil, err
+		}
+	}
+	return s.buildDeck(&mine), nil
 }
 
 // recordRange reads an inclusive range of office days; both default to today.
@@ -169,30 +190,96 @@ func dayCount(from, to time.Time) int {
 	return int(math.Round(b.Sub(a).Hours() / 24))
 }
 
-func (s *Server) loadLedger(from, to time.Time, viewer string) (*ledger, error) {
-	l := &ledger{zone: s.Zone(), from: from, to: to, days: dayCount(from, to), viewer: viewer, names: map[string]string{},
-		artistFirst: map[string]float64{}, trackLast: map[string]float64{}, libraryArt: map[string]string{}}
-	db := s.db()
-	span := dbx.Params{"from": float64(from.Unix()), "to": float64(to.Unix())}
+// Tastes are read from at least this far back.
+const tasteDays = 90
 
+func (s *Server) loadLedger(from, to time.Time) (*ledger, error) {
+	l := &ledger{zone: s.Zone(), from: from, to: to, days: dayCount(from, to), names: map[string]string{},
+		artistFirst: map[string]float64{}, trackLast: map[string]float64{}, libraryArt: map[string]string{}, artistNames: map[string]string{}}
+	db := s.db()
+	tasteFrom := to.AddDate(0, 0, -tasteDays)
+	if from.AddDate(0, 0, -7).Before(tasteFrom) {
+		tasteFrom = from.AddDate(0, 0, -7)
+	}
+	span := dbx.Params{"from": float64(from.Unix()), "to": float64(to.Unix()), "taste": float64(tasteFrom.Unix())}
+
+	var plays []*ledgerPlay
 	if err := db.NewQuery(`SELECT id, startedAt, endedAt, listened, duration, trackKey, track, genres, origin, person,
-		vibe, vibeBy, ending, endedBy, peakVolume, estimated FROM plays
-		WHERE startedAt >= {:from} AND startedAt < {:to} ORDER BY startedAt`).Bind(span).All(&l.all); err != nil {
+		vibe, vibeBy, ending, endedBy, peakVolume, estimated, request FROM plays
+		WHERE startedAt >= {:taste} AND startedAt < {:to} ORDER BY startedAt`).Bind(span).All(&plays); err != nil {
 		return nil, err
 	}
-	for _, p := range l.all {
+	var firsts []struct {
+		Artist string  `db:"artist"`
+		At     float64 `db:"at"`
+	}
+	if err := db.NewQuery(`SELECT coalesce(json_extract(track, '$.artist'), '') AS artist, min(startedAt) AS at FROM plays
+		WHERE ending <> 'failed' AND origin IN ('request', 'vibe') AND startedAt < {:to} GROUP BY 1`).Bind(span).All(&firsts); err != nil {
+		return nil, err
+	}
+	written := make([]string, len(firsts))
+	for i, f := range firsts {
+		written[i] = f.Artist
+	}
+	artistKey := artistKeys(written)
+	for _, f := range firsts {
+		key := artistKey(f.Artist)
+		if at, ok := l.artistFirst[key]; !ok || f.At < at {
+			l.artistFirst[key] = f.At
+		}
+		// The plainest way of writing it is the shortest.
+		if name := cleanArtist(f.Artist); l.artistNames[key] == "" || len(name) < len(l.artistNames[key]) {
+			l.artistNames[key] = name
+		}
+	}
+	for _, p := range plays {
 		p.track = M{}
 		_ = json.Unmarshal([]byte(p.TrackJSON), &p.track)
 		_ = json.Unmarshal([]byte(p.GenresJSON), &p.genres)
+		p.TrackJSON, p.GenresJSON = "", "" // the ledger is kept a while; the text isn't needed again
 		p.at = time.Unix(int64(p.StartedAt), 0).In(l.zone)
 		p.day = p.at.Format("2006-01-02")
-		p.artist = strings.ToLower(strings.TrimSpace(Str(p.track, "artist")))
+		p.track["artist"] = cleanArtist(Str(p.track, "artist"))
+		p.artist = artistKey(Str(p.track, "artist"))
+		p.song = songKey(Str(p.track, "title"), p.artist)
 		p.key = p.TrackKey
 		if p.key == "" {
-			p.key = strings.ToLower(Str(p.track, "title") + "\x00" + p.artist)
+			p.key = p.song
 		}
-		if p.Ending != "failed" {
-			l.played = append(l.played, p)
+	}
+	signs, err := s.signsOfLife(plays, span)
+	if err != nil {
+		return nil, err
+	}
+	var before []*ledgerPlay
+	start := float64(from.Unix())
+	for _, p := range settle(plays, signs) {
+		if p.StartedAt < start {
+			before = append(before, p)
+		} else {
+			l.all = append(l.all, p)
+		}
+	}
+	for _, p := range l.all {
+		if p.Ending == "failed" {
+			continue
+		}
+		_, offset := p.at.Zone()
+		if !attended(p, signs, float64(offset)) {
+			l.left = append(l.left, p)
+			continue
+		}
+		l.played = append(l.played, p)
+		if p.picked() && p.real() {
+			l.chosen = append(l.chosen, p)
+		}
+	}
+	l.outside = takeovers(l.played)
+	for _, list := range [][]*ledgerPlay{before, l.all} {
+		for _, p := range list {
+			if p.Origin == "request" && p.Person != "" && p.Ending != "failed" && p.real() {
+				l.tastes = append(l.tastes, p)
+			}
 		}
 	}
 
@@ -205,18 +292,23 @@ func (s *Server) loadLedger(from, to time.Time, viewer string) (*ledger, error) 
 		_ = json.Unmarshal([]byte(l.events[i].DataJSON), &l.events[i].data)
 	}
 	if err := db.NewQuery(`SELECT trackKey, person, votedAt FROM track_likes
-		WHERE votedAt >= {:from} AND votedAt < {:to}`).Bind(span).All(&l.likes); err != nil {
+		WHERE votedAt >= {:taste} AND votedAt < {:to}`).Bind(span).All(&l.tasteLikes); err != nil {
 		return nil, err
+	}
+	for _, like := range l.tasteLikes {
+		if like.VotedAt >= start {
+			l.likes = append(l.likes, like)
+		}
 	}
 	if err := db.NewQuery(`SELECT addedBy, addedAt FROM library_tracks
 		WHERE addedAt >= {:from} AND addedAt < {:to} AND removed = 0 ORDER BY addedAt`).Bind(span).All(&l.added); err != nil {
 		return nil, err
 	}
-	var before struct {
+	var library struct {
 		N int `db:"n"`
 	}
-	_ = db.NewQuery(`SELECT count(*) AS n FROM library_tracks WHERE addedAt < {:from} AND removed = 0`).Bind(span).One(&before)
-	l.libraryBefore = before.N
+	_ = db.NewQuery(`SELECT count(*) AS n FROM library_tracks WHERE addedAt < {:from} AND removed = 0`).Bind(span).One(&library)
+	l.libraryBefore = library.N
 
 	var people []struct {
 		ID   string `db:"id"`
@@ -229,23 +321,12 @@ func (s *Server) loadLedger(from, to time.Time, viewer string) (*ledger, error) 
 		l.names[p.ID] = p.Name
 	}
 
-	var firsts []struct {
-		Artist string  `db:"artist"`
-		At     float64 `db:"at"`
-	}
-	if err := db.NewQuery(`SELECT lower(trim(json_extract(track, '$.artist'))) AS artist, min(startedAt) AS at FROM plays
-		WHERE ending <> 'failed' AND startedAt < {:to} GROUP BY 1`).Bind(span).All(&firsts); err != nil {
-		return nil, err
-	}
-	for _, f := range firsts {
-		l.artistFirst[f.Artist] = f.At
-	}
 	var lasts []struct {
 		Key string  `db:"trackKey"`
 		At  float64 `db:"at"`
 	}
 	if err := db.NewQuery(`SELECT trackKey, max(startedAt) AS at FROM plays
-		WHERE ending <> 'failed' AND startedAt < {:from} AND trackKey <> '' GROUP BY trackKey`).Bind(span).All(&lasts); err != nil {
+		WHERE ending <> 'failed' AND origin IN ('request', 'vibe') AND startedAt < {:from} AND trackKey <> '' GROUP BY trackKey`).Bind(span).All(&lasts); err != nil {
 		return nil, err
 	}
 	for _, t := range lasts {
@@ -280,6 +361,57 @@ func (s *Server) loadLedger(from, to time.Time, viewer string) (*ledger, error) 
 	return l, nil
 }
 
+// signsOfLife are the moments people did something from a week before the
+// range to its end, in order: used the player, liked, or asked for a track.
+// A request whose record is gone counts from when it played.
+func (s *Server) signsOfLife(plays []*ledgerPlay, span dbx.Params) ([]float64, error) {
+	var signs []float64
+	if err := s.db().NewQuery(`SELECT at FROM play_events WHERE person <> '' AND at >= {:taste} AND at < {:to}`).Bind(span).Column(&signs); err != nil {
+		return nil, err
+	}
+	var requests []struct {
+		Number  float64 `db:"number"`
+		Created float64 `db:"created"`
+	}
+	if err := s.db().NewQuery(`SELECT number, created FROM requests WHERE created >= {:taste} AND created < {:to}`).Bind(span).All(&requests); err != nil {
+		return nil, err
+	}
+	known := map[float64]bool{}
+	for _, r := range requests {
+		known[r.Number] = true
+		signs = append(signs, r.Created)
+	}
+	for _, p := range plays {
+		if p.Origin == "request" && !known[p.Request] {
+			signs = append(signs, p.StartedAt)
+		}
+	}
+	sort.Float64s(signs)
+	return signs, nil
+}
+
+// previousRange is the stretch to compare a range with: the month before a
+// month (as many days of it, while the month still runs), the year before a
+// year, else the same number of days just before. Days don't compare.
+func previousRange(from, to time.Time) (time.Time, time.Time, bool) {
+	days := dayCount(from, to)
+	switch {
+	case days < 7:
+		return from, to, false
+	case from.Day() == 1 && from.Month() == time.January && days > 31:
+		before := from.AddDate(-1, 0, 0)
+		return before, to.AddDate(-1, 0, 0), true
+	case from.Day() == 1 && days <= 31:
+		before := from.AddDate(0, -1, 0)
+		until := before.AddDate(0, 0, days)
+		if to.Day() == 1 || until.After(from) {
+			until = from
+		}
+		return before, until, true
+	}
+	return from.AddDate(0, 0, -days), from, true
+}
+
 // ── Helpers shared by the detectors ────────────────────────────────────────
 
 func (l *ledger) name(id string) string {
@@ -291,7 +423,7 @@ func (l *ledger) name(id string) string {
 
 // trackRef is how a card names a track.
 func (s *Server) trackRef(p *ledgerPlay) M {
-	return M{"title": Str(p.track, "title"), "artist": Str(p.track, "artist"), "art": s.artOf(p.track)}
+	return M{"title": cleanTitle(Str(p.track, "title")), "artist": Str(p.track, "artist"), "art": s.artOf(p.track)}
 }
 
 func (l *ledger) heard() float64 {
@@ -372,22 +504,6 @@ func median(values []float64) float64 {
 	return (sorted[mid-1] + sorted[mid]) / 2
 }
 
-// overlap is how much of the smaller of two sets the larger shares: two
-// people match when the one with narrower taste is covered by the other's.
-func overlap(a, b map[string]bool) (float64, int) {
-	shared := 0
-	for k := range a {
-		if b[k] {
-			shared++
-		}
-	}
-	smaller := min(len(a), len(b))
-	if smaller == 0 {
-		return 0, 0
-	}
-	return float64(shared) / float64(smaller), shared
-}
-
 // ── The deck ───────────────────────────────────────────────────────────────
 
 // The chapters in story order.
@@ -400,10 +516,13 @@ type detector struct {
 	always bool
 }
 
-// The most cards a story runs to, and how many a single day can carry.
+// The most cards a story runs to, and how many a single day can carry. Your
+// own chapter has its own room, so a busy room doesn't crowd it out.
 const (
-	recordMaxCards = 32
-	recordDayCards = 14
+	recordMaxCards = 24
+	recordDayCards = 11
+	recordYouCards = 12
+	recordYouDay   = 3
 	recordMinScore = 0.15
 )
 
@@ -415,7 +534,7 @@ func (s *Server) buildDeck(l *ledger) M {
 	var cards []RecordCard
 	if len(l.played) == 0 {
 		cards = append(cards, *s.coverCard(l), RecordCard{ID: "quiet", Kind: "quiet", Chapter: "office", Score: 1,
-			Data: M{"failed": len(l.all)}})
+			Data: M{"failed": len(l.all) - len(l.left), "left": len(l.left)}})
 	} else {
 		var optional []RecordCard
 		for _, d := range detectors {
@@ -432,11 +551,22 @@ func (s *Server) buildDeck(l *ledger) M {
 			}
 			optional = append(optional, *card)
 		}
-		limit := recordMaxCards
+		limit, yours := recordMaxCards, recordYouCards
 		if l.days <= 1 {
-			limit = recordDayCards
+			limit, yours = recordDayCards, recordYouDay
 		}
-		cards = trimDeck(optional, limit)
+		var room, you, wrap []RecordCard
+		for _, card := range optional {
+			switch card.Chapter {
+			case "you":
+				you = append(you, card)
+			case "wrap":
+				wrap = append(wrap, card)
+			default:
+				room = append(room, card)
+			}
+		}
+		cards = append(append(trimDeck(room, limit-len(wrap)), trimDeck(you, yours)...), wrap...)
 	}
 
 	chapters := []string{}

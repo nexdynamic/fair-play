@@ -164,7 +164,7 @@ function bitmapOf(text: string, pad: number): boolean[][] {
   return grid
 }
 
-/** Text spelled in LED dots, sweeping on from the left. Lines split on "\n". */
+/** Text spelled in LED dots, sweeping on from the left. Lines split on "\n". Only the letters' own dots are drawn: an unlit grid behind them muddies the shapes. */
 export function DotText({ text, ink, dim, pad = 1, delay = 0.15, size, className }: { text: string; ink: string; dim: string; pad?: number; delay?: number; size?: number; className?: string }) {
   const bitmap = useMemo(() => bitmapOf(text, pad), [text, pad])
   const cols = bitmap[0].length
@@ -173,9 +173,9 @@ export function DotText({ text, ink, dim, pad = 1, delay = 0.15, size, className
       <span className="sr-only">{text.replaceAll("\n", " ")}</span>
       <DotField cols={cols} rows={bitmap.length} ink={ink} dim={dim} size={size} className={className}
         at={(col, row, t) => {
-          if (!bitmap[row][col]) return 0
+          if (!bitmap[row][col]) return "transparent"
           const on = delay + (col / cols) * 0.7
-          if (t < on) return 0
+          if (t < on) return "transparent"
           if (t < on + 0.12) return 1
           return twinkle(col, row, t) ? 1 : 2
         }} />
@@ -266,6 +266,48 @@ export function DotVenn({ a, b, overlap = 0.38, dim }: { a: string; b: string; o
         if (inA) return a
         if (inB) return b
         return 0
+      }} />
+  )
+}
+
+const HEART = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
+
+/** A heart of dots that beats twice, rests, and beats again. */
+export function DotHeart({ ink, shine, dim, scale = 3 }: { ink: string; shine: string; dim: string; scale?: number }) {
+  const cols = 7 * scale + 4
+  const rows = 6 * scale + 4
+  return (
+    <DotField cols={cols} rows={rows} ink={ink} dim={dim}
+      at={(col, row, t) => {
+        const beat = t % 1.6
+        const pulse = Math.exp(-((beat - 0.15) ** 2) / 0.006) + 0.6 * Math.exp(-((beat - 0.42) ** 2) / 0.008)
+        const size = (0.88 + pulse * 0.14) * grow(t, 0.1, 0.7)
+        if (size <= 0) return 0
+        const x = (col + 0.5 - cols / 2) / (scale * size) + 3.5
+        const y = (row + 0.5 - rows / 2) / (scale * size) + 3
+        if (x < 0 || y < 0 || HEART[Math.floor(y)]?.[Math.floor(x)] !== "1") return 0
+        return (col + row) / (cols + rows) < 0.34 + pulse * 0.12 ? shine : ink
+      }} />
+  )
+}
+
+/** Days as dots, a row a week from Monday; busier days burn brighter. `offset` is the first day's weekday. */
+export function DotDays({ counts, offset, ink, dim, best }: { counts: number[]; offset: number; ink: string; dim: string; best: string }) {
+  const max = Math.max(1, ...counts)
+  const weeks = Math.ceil((counts.length + offset) / 7)
+  // Each day is a 3×3 block with a dot between blocks.
+  return (
+    <DotField cols={7 * 4 - 1} rows={weeks * 4 - 1} ink={ink} dim={dim}
+      at={(col, row, t) => {
+        if (col % 4 === 3 || row % 4 === 3) return "transparent"
+        const day = Math.floor(row / 4) * 7 + Math.floor(col / 4) - offset
+        if (day < 0 || day >= counts.length) return "transparent"
+        const count = counts[day]
+        if (!count || t < 0.2 + day * 0.03) return 0
+        if (count === max) return best
+        // Fill the block from the middle out as the day gets busier.
+        const ring = Math.abs(col % 4 - 1) + Math.abs(row % 4 - 1)
+        return ring <= Math.ceil((count / max) * 3) - 1 ? 2 : 1
       }} />
   )
 }

@@ -139,18 +139,36 @@ export function and(items: string[]) {
 
 // ── The range ──────────────────────────────────────────────────────────────
 
+/** Today's date on the instance's clock. */
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: clockOptions().timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+}
+
+/** The month or year a range covers, or has covered up to today. */
+function calendarPeriod(from: string, to: string): { kind: "month" | "year"; whole: boolean } | null {
+  if (!from.endsWith("-01") || from.slice(0, 4) !== to.slice(0, 4)) return null
+  const [y, m] = from.split("-").map(Number)
+  const now = to === today()
+  if (from.slice(0, 7) === to.slice(0, 7)) {
+    const whole = Number(to.slice(8, 10)) === new Date(Date.UTC(y, m, 0)).getUTCDate()
+    return whole || now ? { kind: "month", whole } : null
+  }
+  const whole = to.endsWith("-12-31")
+  return m === 1 && (whole || now) ? { kind: "year", whole } : null
+}
+
 /** How the story names its range: a day, a week, a month, or from and to. */
 export function rangeTitle(from: string, to: string) {
-  const [fy, fm, fd] = from.split("-").map(Number)
-  const [ty, tm, td] = to.split("-").map(Number)
-  if (!fy || !ty) return ""
+  if (!from || !to) return ""
   if (from === to) return longDay(from)
-  const lastOfMonth = new Date(Date.UTC(ty, tm, 0)).getUTCDate()
-  if (fy === ty && fm === tm && fd === 1 && td === lastOfMonth) {
-    return new Date(Date.UTC(fy, fm - 1, 1)).toLocaleDateString(clockOptions().locale, { month: "long", year: "numeric", timeZone: "UTC" })
-  }
-  if (fy === ty && fm === 1 && fd === 1 && tm === 12 && td === 31) return String(fy)
-  return `${shortDay(from)} – ${shortDay(to)}`
+  const period = calendarPeriod(from, to)
+  if (!period) return `${shortDay(from)} – ${shortDay(to)}`
+  return `${period.kind === "year" ? from.slice(0, 4) : monthName(from)}${period.whole ? "" : " so far"}`
+}
+
+/** "2026-11" as "November 2026". */
+export function monthName(id: string) {
+  return new Date(`${id.slice(0, 7)}-01T12:00:00Z`).toLocaleDateString(clockOptions().locale, { month: "long", year: "numeric", timeZone: "UTC" })
 }
 
 /** What to call the range when talking to you: "your day", "your month". */
@@ -162,13 +180,37 @@ export function periodWord(days: number) {
   return "year"
 }
 
+/** What came before the range, to compare with: "November", "this point in 2025", "the week before". */
+export function previousName(from: string, to: string, days: number) {
+  const [y, m] = from.split("-").map(Number)
+  const period = calendarPeriod(from, to)
+  if (!period) return days === 1 ? "the day before" : days === 7 ? "the week before" : `the ${days} days before`
+  const name = period.kind === "year" ? String(y - 1)
+    : new Date(Date.UTC(y, m - 2, 1)).toLocaleDateString(clockOptions().locale, { month: "long", timeZone: "UTC" })
+  return period.whole ? name : `this point in ${name}`
+}
+
+/** How much more or less one number is than another: "12% more than November". */
+export function versus(now: number, before: number, name: string) {
+  if (before <= 0) return ""
+  const change = now / before - 1
+  if (Math.abs(change) < 0.03) return `Level with ${name}`
+  if (change >= 1) return `${(now / before).toFixed(1).replace(/\.0$/, "")} times ${name}`
+  return `${Math.round(Math.abs(change) * 100)}% ${change > 0 ? "more" : "less"} than ${name}`
+}
+
+/** A first name an LED panel can spell, or "" when it can't. */
+export function ledName(name: string) {
+  const first = name.trim().split(/\s+/)[0]?.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase() ?? ""
+  return /^[A-Z0-9]{1,9}$/.test(first) ? first : ""
+}
+
 /** The range on an LED panel: "DEC 4", "NOV\n2026", "NOV 11\nDEC 7". */
 export function rangeLed(from: string, to: string) {
   const month = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }).toUpperCase().slice(0, 3)
   const date = (day: string) => String(Number(day.slice(8, 10)))
   if (from === to) return `${month(from)} ${date(from)}`
-  const title = rangeTitle(from, to)
-  if (/^[A-Z][a-z]+ \d{4}$/.test(title)) return `${month(from)}\n${from.slice(0, 4)}`
-  if (/^\d{4}$/.test(title)) return title
+  const period = calendarPeriod(from, to)
+  if (period) return period.kind === "year" ? from.slice(0, 4) : `${month(from)}\n${from.slice(0, 4)}`
   return `${month(from)} ${date(from)}\n${month(to)} ${date(to)}`
 }

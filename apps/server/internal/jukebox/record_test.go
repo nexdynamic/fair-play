@@ -27,7 +27,7 @@ func insertPlay(t *testing.T, h *harness, p seedPlay) string {
 		p.listened = 200
 	}
 	if _, err := h.app.DB().NewQuery(`INSERT INTO plays (id, startedAt, endedAt, listened, duration, ref, trackKey, track, genres, origin, person, vibe, vibeBy, ending, session)
-		VALUES ({:id}, {:at}, {:at} + {:listened}, {:listened}, 200, 'x', {:key}, json_object('title', {:title}, 'artist', {:artist}, 'service', 'tidal'),
+		VALUES ({:id}, {:at}, {:at} + {:listened}, {:listened}, max(200, {:listened}), 'x', {:key}, json_object('title', {:title}, 'artist', {:artist}, 'service', 'tidal'),
 		json_array({:genre}), {:origin}, {:person}, {:vibe}, {:vibeBy}, {:ending}, {:day})`).
 		Bind(dbx.Params{"id": id, "at": float64(p.at.Unix()), "listened": p.listened, "key": p.artist + "/" + p.title,
 			"title": p.title, "artist": p.artist, "genre": p.genre, "origin": p.origin, "person": p.person,
@@ -41,7 +41,7 @@ func TestRecordTellsTheStoryOfARange(t *testing.T) {
 	h := newHarness(t)
 	alex, alexBody := h.join("Alex")
 	_, patBody := h.join("Pat")
-	_, samBody := h.join("Sam")
+	samToken, samBody := h.join("Sam")
 	a, p, sam := Str(alexBody, "id"), Str(patBody, "id"), Str(samBody, "id")
 
 	// One play from long before, so the range has a history to compare with.
@@ -102,7 +102,7 @@ func TestRecordTellsTheStoryOfARange(t *testing.T) {
 		order = append(order, Str(card, "kind"))
 	}
 	for _, kind := range []string{"cover", "airtime", "top-artist", "genres", "peak-hour", "weekdays", "busiest-day",
-		"finished", "most-skipped", "vibes", "comeback", "twins", "coincidences", "you", "you-tops", "wrap"} {
+		"finished", "most-skipped", "vibes", "comeback", "coincidences", "you", "you-artist", "you-songs", "you-sound", "you-clock", "you-twin", "you-persona", "wrap"} {
 		if cards[kind] == nil {
 			t.Errorf("no %s card in %v", kind, order)
 		}
@@ -116,11 +116,21 @@ func TestRecordTellsTheStoryOfARange(t *testing.T) {
 	if wd := cards["weekdays"]; wd != nil && Num(wd, "top") != 4 {
 		t.Errorf("busiest weekday = %v", wd)
 	}
-	if twins := cards["twins"]; twins != nil {
-		names := Str(twins, "a") + "+" + Str(twins, "b")
-		if names != "Alex+Pat" && names != "Pat+Alex" {
-			t.Errorf("twins = %v", twins)
+	// Alex and Pat are the closest pair: Alex reads it in their own chapter, Sam in the room's.
+	if twin := cards["you-twin"]; cards["twins"] != nil || Str(twin, "b") != "Pat" || twin["closest"] != true {
+		t.Errorf("Alex's twin = %v, the room's = %v", twin, cards["twins"])
+	}
+	told := false
+	for _, c := range List(h.get("/api/record?from=2026-11-16&to=2026-11-27", samToken).Body, "cards") {
+		if data := Obj(c.(M), "data"); Str(c.(M), "kind") == "twins" {
+			if names := Str(data, "a") + "+" + Str(data, "b"); names != "Alex+Pat" && names != "Pat+Alex" {
+				t.Errorf("twins = %v", data)
+			}
+			told = true
 		}
+	}
+	if !told {
+		t.Error("the room's twins are missing from Sam's story")
 	}
 	if cb := cards["comeback"]; cb != nil && (Str(Obj(cb, "track"), "title") != "Teardrop" || cb["everFirst"] != true) {
 		t.Errorf("comeback = %v", cb)
@@ -140,7 +150,7 @@ func TestRecordTellsTheStoryOfARange(t *testing.T) {
 
 	// A single day keeps to a short story.
 	day := h.get("/api/record?from=2026-11-20&to=2026-11-20", alex)
-	if n := len(List(day.Body, "cards")); day.Status != 200 || n > recordDayCards || n < 4 {
+	if n := len(List(day.Body, "cards")); day.Status != 200 || n > recordDayCards+recordYouDay || n < 4 {
 		t.Fatalf("one day: %d cards, %+v", n, day.Status)
 	}
 	// An empty day still has a cover and says it was quiet.

@@ -22,7 +22,8 @@
     "heard": 299507,
     "people": 20,
     "played": 302936,
-    "tracks": 1298
+    "tracks": 1298,
+    "before": 267000
    }
   },
   {
@@ -97,7 +98,7 @@
       "plays": 5,
       "track": {
        "art": "",
-       "artist": "Dj Cin\u00e9ma Quartier Latin",
+       "artist": "Dj Cinéma Quartier Latin",
        "title": "Last Time"
       }
      }
@@ -371,6 +372,21 @@
       "run": true
      }
     ]
+   }
+  },
+  {
+   "id": "empty-room",
+   "kind": "empty-room",
+   "chapter": "clock",
+   "score": 0.7,
+   "data": {
+    "seconds": 21600,
+    "nights": 3,
+    "start": 1796378400,
+    "end": 1796389200,
+    "longest": 10800,
+    "tracks": 40,
+    "vibe": "Electronic"
    }
   },
   {
@@ -685,18 +701,40 @@
    "score": 0.83,
    "data": {
     "a": "Sam",
+    "b": "Robin",
+    "score": 0.42,
+    "shared": 14,
+    "songs": 3,
+    "onlyA": 41,
+    "onlyB": 22,
+    "artists": [
+     {
+      "name": "Neil Young",
+      "art": ""
+     },
+     {
+      "name": "Fatboy Slim",
+      "art": ""
+     },
+     {
+      "name": "Faithless",
+      "art": ""
+     },
+     {
+      "name": "Orbital",
+      "art": ""
+     }
+    ],
+    "genre": "Big Beat",
+    "song": {
+     "title": "Insomnia",
+     "artist": "Faithless",
+     "art": ""
+    },
     "apart": {
      "a": "Max",
      "b": "Kit"
-    },
-    "artists": [
-     "Neil Young",
-     "Fatboy Slim",
-     "Faithless"
-    ],
-    "b": "Robin",
-    "overlap": 0.42857142857142855,
-    "shared": 3
+    }
    }
   },
   {
@@ -797,33 +835,360 @@
    }
   },
   {
-   "id": "you-tops",
-   "kind": "you-tops",
+   "id": "you-quiet",
+   "kind": "you-quiet",
    "chapter": "you",
    "score": 0.8,
    "data": {
-    "artists": 142,
-    "likesGiven": 53,
     "name": "Pat",
-    "skipped": 0.002564102564102564,
-    "topArtist": {
-     "art": "",
-     "name": "Tame Impala",
-     "plays": 75
-    },
-    "topGenre": "Psychedelic Rock",
-    "topTrack": {
-     "plays": 6,
-     "track": {
-      "art": "",
-      "artist": "Tame Impala",
-      "title": "New Person, Same Old Mistakes"
+    "likes": 19,
+    "skips": 4,
+    "volume": 7,
+    "vibeSeconds": 10821
+   }
+  },
+  {
+   "id": "you-artist",
+   "kind": "you-artist",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "name": "Tame Impala",
+    "plays": 75,
+    "roomPlays": 103,
+    "art": "",
+    "artists": 142,
+    "runnersUp": [
+     {
+      "name": "M83",
+      "plays": 21
+     },
+     {
+      "name": "Orbital",
+      "plays": 14
      }
-    },
-    "twin": {
-     "name": "Ash",
-     "overlap": 0.25
+    ]
+   }
+  },
+  {
+   "id": "you-songs",
+   "kind": "you-songs",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "songs": [
+     {
+      "track": {
+       "title": "New Person, Same Old Mistakes",
+       "artist": "Tame Impala",
+       "art": ""
+      },
+      "plays": 6
+     },
+     {
+      "track": {
+       "title": "Midnight City",
+       "artist": "M83",
+       "art": ""
+      },
+      "plays": 5
+     },
+     {
+      "track": {
+       "title": "Halcyon",
+       "artist": "Orbital",
+       "art": ""
+      },
+      "plays": 4
+     },
+     {
+      "track": {
+       "title": "Teardrop",
+       "artist": "Massive Attack",
+       "art": ""
+      },
+      "plays": 3
+     }
+    ],
+    "different": 301
+   }
+  },
+  {
+   "id": "you-sound",
+   "kind": "you-sound",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "parts": [
+     {
+      "name": "Psychedelic Rock",
+      "share": 0.24
+     },
+     {
+      "name": "Electronic",
+      "share": 0.17
+     },
+     {
+      "name": "Synth-Pop",
+      "share": 0.09
+     },
+     {
+      "name": "House",
+      "share": 0.07
+     }
+    ],
+    "rest": 0.43,
+    "genres": 38,
+    "signature": {
+     "name": "Psychedelic Rock",
+     "times": 4,
+     "only": false
     }
+   }
+  },
+  {
+   "id": "you-clock",
+   "kind": "you-clock",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "hours": [
+     2,
+     6,
+     14,
+     22,
+     30,
+     41,
+     38,
+     29,
+     16,
+     7,
+     3
+    ],
+    "room": [
+     10,
+     40,
+     80,
+     120,
+     150,
+     160,
+     170,
+     150,
+     110,
+     60,
+     20
+    ],
+    "from": 8,
+    "peak": 13,
+    "peakPlays": 41,
+    "roomPeak": 14,
+    "middle": 13.2
+   }
+  },
+  {
+   "id": "you-days",
+   "kind": "you-days",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "counts": [
+     0,
+     12,
+     9,
+     0,
+     0,
+     14,
+     20,
+     8,
+     16,
+     11,
+     0,
+     0,
+     22,
+     18,
+     9,
+     13,
+     17,
+     0,
+     0,
+     24,
+     31,
+     12,
+     19,
+     28,
+     0,
+     0,
+     15
+    ],
+    "weekly": false,
+    "active": 19,
+    "streak": 5,
+    "offset": 2,
+    "best": "2026-12-01",
+    "bestPlays": 31,
+    "first": {
+     "title": "Halcyon",
+     "artist": "Orbital",
+     "art": ""
+    },
+    "firstAt": 1794477600
+   }
+  },
+  {
+   "id": "you-finds",
+   "kind": "you-finds",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "count": 34,
+    "art": [],
+    "names": [
+     "Orbital",
+     "M83",
+     "Khruangbin"
+    ],
+    "caughtOn": 6,
+    "best": {
+     "name": "M83",
+     "people": 3
+    }
+   }
+  },
+  {
+   "id": "you-hearts",
+   "kind": "you-hearts",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "hearts": 28,
+    "given": 19,
+    "fan": {
+     "name": "Sam",
+     "hearts": 11
+    },
+    "tracks": [
+     {
+      "track": {
+       "title": "Midnight City",
+       "artist": "M83",
+       "art": ""
+      },
+      "hearts": 4
+     },
+     {
+      "track": {
+       "title": "Halcyon",
+       "artist": "Orbital",
+       "art": ""
+      },
+      "hearts": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "you-skips",
+   "kind": "you-skips",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "finished": 0.97,
+    "others": 0.91,
+    "requests": 390,
+    "made": 12,
+    "bySelf": 5,
+    "critic": {
+     "name": "Ash",
+     "skips": 3
+    }
+   }
+  },
+  {
+   "id": "you-twin",
+   "kind": "you-twin",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "a": "Pat",
+    "b": "Ash",
+    "score": 0.35,
+    "shared": 21,
+    "songs": 1,
+    "onlyA": 121,
+    "onlyB": 30,
+    "artists": [
+     {
+      "name": "Tame Impala",
+      "art": ""
+     },
+     {
+      "name": "M83",
+      "art": ""
+     },
+     {
+      "name": "Orbital",
+      "art": ""
+     },
+     {
+      "name": "Khruangbin",
+      "art": ""
+     }
+    ],
+    "genre": "Synth-Pop",
+    "song": {
+     "title": "Midnight City",
+     "artist": "M83",
+     "art": ""
+    },
+    "opposite": "Kit"
+   }
+  },
+  {
+   "id": "you-change",
+   "kind": "you-change",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "requests": 390,
+    "requestsBefore": 310,
+    "heard": 90998,
+    "heardBefore": 71000,
+    "artists": 142,
+    "artistsBefore": 98,
+    "rank": 2,
+    "rankBefore": 4,
+    "topWas": "M83",
+    "topNow": "Tame Impala"
+   }
+  },
+  {
+   "id": "you-persona",
+   "kind": "you-persona",
+   "chapter": "you",
+   "score": 0.8,
+   "data": {
+    "name": "Pat",
+    "persona": "tastemaker",
+    "why": {
+     "artists": 6
+    },
+    "also": [
+     {
+      "kind": "loyalist",
+      "data": {
+       "artist": "Tame Impala",
+       "plays": 75
+      }
+     },
+     {
+      "kind": "curator",
+      "data": {
+       "seconds": 10821
+      }
+     }
+    ],
+    "requests": 390,
+    "artists": 142
    }
   },
   {
@@ -840,7 +1205,8 @@
     "to": "2026-12-07",
     "topArtist": "Tame Impala",
     "topVibe": "Electronic",
-    "tracks": 1298
+    "tracks": 1298,
+    "art": []
    }
   }
  ],

@@ -6,7 +6,7 @@
  */
 import type {
   CurrentRequest, ErrorBody, FailedRequest, Folder, FolderKind, Identity, MusicAccount, PartialReason, Person, PlaybackMode, PlaybackState,
-  RecordingCatalogue, Recording, Vibe, MyStats, StatsItem, RecordDeck, OfficeLike, Genre, Library, LibraryCollection, LibraryCollectionKind, LibraryImport, LibraryTrack, CollectionMode, PlayerState, PlaylistPreview, PlaylistTrack, QueueEntry, QueueResponse, SearchResults, Track, VolumeResponse,
+  RecordingCatalogue, Recording, Vibe, MyStats, StatsItem, RecordDeck, RecordPeriods, OfficeLike, Genre, Library, LibraryCollection, LibraryCollectionKind, LibraryImport, LibraryTrack, CollectionMode, PlayerState, PlaylistPreview, PlaylistTrack, QueueEntry, QueueResponse, SearchResults, Track, VolumeResponse,
 } from "./types"
 
 export class ResponseShapeError extends Error {
@@ -473,6 +473,23 @@ export function parseDiagnostics(value: unknown) {
     logs: list(data.logs).filter(isRecord).map((row) => ({
       id: str(row.id), area: str(row.area), at: num(row.at), level: num(row.level),
     })),
+  }
+}
+
+export function parseRecordPeriods(value: unknown): RecordPeriods {
+  const data = record(value, "record periods")
+  return {
+    today: str(data.today),
+    periods: list(data.periods).filter(isRecord).flatMap((period) => {
+      const from = str(period.from)
+      const to = str(period.to)
+      if (!from || !to) return []
+      return [{
+        id: str(period.id), kind: period.kind === "year" ? "year" as const : "month" as const, from, to,
+        complete: period.complete === true, heard: num(period.heard), topArtist: str(period.topArtist),
+        art: list(period.art).filter((art): art is string => typeof art === "string"),
+      }]
+    }),
   }
 }
 

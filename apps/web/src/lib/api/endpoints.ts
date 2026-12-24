@@ -1,7 +1,7 @@
 /** One function per backend endpoint. Paths and bodies are the server's existing contracts. */
 import { request } from "./client"
 import { saveSessionToken } from "./identity"
-import { isRecord, parseRecordingCatalogue, parseIdentity, parseSignIn, parsePlayer, parsePlaylist, parseQueue, parseSearch, parseVolume, parseOfficeLike, parseOfficeLikes, parseVotes, parseMyLikes, parseLibrary, parseGenres, parseGenreEdit, parseLibraryImport, parseCollectionId, parseVibes, parseMyStats, parseDiagnostics, parseRecord } from "./parse"
+import { isRecord, parseRecordingCatalogue, parseIdentity, parseSignIn, parsePlayer, parsePlaylist, parseQueue, parseSearch, parseVolume, parseOfficeLike, parseOfficeLikes, parseVotes, parseMyLikes, parseLibrary, parseGenres, parseGenreEdit, parseLibraryImport, parseCollectionId, parseVibes, parseMyStats, parseDiagnostics, parseRecord, parseRecordPeriods } from "./parse"
 import type { Placement } from "@/lib/settings"
 import { parseInstance } from "@/lib/instance"
 import type { AccountSettings, PlaybackAction, StatsPeriod, Track, VolumeBody } from "./types"
@@ -30,7 +30,8 @@ export const api = {
   myLikes: (signal?: AbortSignal) => request("/api/likes/mine", parseMyLikes, { signal }),
   myStats: (period: StatsPeriod, signal?: AbortSignal) => request("/api/me/stats?period=" + period, parseMyStats, { signal }),
   record: (from: string, to: string, signal?: AbortSignal) =>
-    request(`/api/record?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, parseRecord, { signal }),
+    request(`/api/record?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, parseRecord, { signal, timeout: 30000 }),
+  recordPeriods: (signal?: AbortSignal) => request("/api/record/periods", parseRecordPeriods, { signal, timeout: 30000 }),
   setLike: (key: string, liked: boolean) => request("/api/likes", parseOfficeLike, { body: { key, liked } }),
   votes: (signal?: AbortSignal) => request("/api/likes/votes", parseVotes, { signal }),
   library: (signal?: AbortSignal) => request("/api/library?view=catalogue", parseLibrary, { signal }),

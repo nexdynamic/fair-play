@@ -18,7 +18,7 @@ import { settingValue, type SettingEntry } from "@/lib/api/settings"
 export const fieldId = (key: string) => "setting-" + key.replace(/[^a-zA-Z0-9-]/g, "-")
 
 /** String settings that hold a time of day (HH:MM). */
-const TIME_KEYS = new Set(["queue.resetTime"])
+const TIME_KEYS = new Set(["queue.resetTime", "playback.stopTime"])
 
 const listText = (value: unknown) => (Array.isArray(value) ? value.join(", ") : "")
 const toList = (text: string) => text.split(",").map((item) => item.trim()).filter(Boolean)

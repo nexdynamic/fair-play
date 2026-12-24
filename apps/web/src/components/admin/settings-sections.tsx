@@ -103,7 +103,7 @@ export function PlaybackSection() {
         <Settings map={map} keys={["queue.turnSize", "queue.perPerson", "queue.batch", "queue.duplicates", "queue.explicit"]} />
       </SettingGroup>
       <SettingGroup title="Playback">
-        <Settings map={map} keys={["playback.skip", "playback.maxVolume", "playback.autoplay"]} />
+        <Settings map={map} keys={["playback.skip", "playback.maxVolume", "playback.autoplay", "playback.stopTime"]} />
         {vibe && <DefaultVibe entry={vibe} map={map} />}
       </SettingGroup>
     </Section>
