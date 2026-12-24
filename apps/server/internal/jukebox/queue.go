@@ -237,6 +237,7 @@ func (s *Server) GetQueue() (M, error) {
 	}
 	vibe := s.effectiveVibe(playback)
 	delete(playback, "vibe")
+	delete(playback, "heldVibe")
 	if vibe != nil {
 		playback["vibe"] = M{"name": vibe["name"]} // What it has played stays private.
 	}

@@ -89,6 +89,12 @@ func (e *Playback) vibe() M { return e.s.effectiveVibe(e.state) }
 // empty queue: a vibe takes over from radio at the next track boundary.
 func (e *Playback) gapFiller() bool { return e.vibe() != nil }
 
+// heldVibe is the vibe Start returns to after an outside interruption. Like
+// the vibe itself, it lasts only for the session it was chosen in.
+func (e *Playback) heldVibe() M {
+	return e.s.effectiveVibe(M{"vibe": e.state["heldVibe"]})
+}
+
 // Save merges changes into the state, persists lifecycle changes and publishes the queue.
 func (e *Playback) Save(kv ...any) {
 	changes := M{}
@@ -252,7 +258,13 @@ func (e *Playback) Release(message string) error {
 	if err := e.stopRadio(); err != nil {
 		return err
 	}
-	e.Save("enabled", false, "mode", "off", "current", nil, "vibe", nil, "message", message)
+	// Remember a vibe that something else cut off, so Start can return to it.
+	// Stopping the jukebox and choosing or clearing a vibe forget it.
+	held := e.state["heldVibe"]
+	if vibe := e.vibe(); vibe != nil && !Bool(vibe, "default") {
+		held = With(vibe, "failures", 0.0)
+	}
+	e.Save("enabled", false, "mode", "off", "current", nil, "vibe", nil, "heldVibe", held, "message", message)
 	return nil
 }
 
@@ -1221,22 +1233,37 @@ func (e *Playback) ActionAs(action any, person string, skipAny bool) (M, error) 
 				return err
 			}
 			current := e.current()
-			e.Save("enabled", true, "error", "")
 			if current != nil && e.s.SameTrack(state, Obj(current, "track")) && in(Str(state, "status"), "play", "pause") {
+				e.Save("enabled", true, "error", "")
 				if Str(state, "status") == "pause" {
 					_, err := e.s.VolumioCommand("play", nil)
 					return err
 				}
 				return nil
 			}
+			// Starting would only hand straight back to whatever is playing.
+			if in(Str(state, "status"), "play", "pause") && e.vibe() == nil && e.heldVibe() == nil {
+				if waiting, err := e.playable(); err != nil {
+					return err
+				} else if !waiting {
+					return userErr("Nothing is queued. Add a track first.")
+				}
+			}
 			if err := e.Release("Starting jukebox."); err != nil {
 				return err
 			}
-			e.Save("enabled", true)
+			e.Save("enabled", true, "error", "")
+			if held := e.heldVibe(); held != nil {
+				e.Save("vibe", held, "heldVibe", nil)
+			}
 			return e.dispatch()
 		case "release":
 			e.s.Plays.Ending(e, "stopped", person)
-			return e.Release("Jukebox released. The current song can finish; requests are saved.")
+			if err := e.Release("Jukebox released. The current song can finish; requests are saved."); err != nil {
+				return err
+			}
+			e.Save("heldVibe", nil)
+			return nil
 		case "next", "pause", "resume":
 			if name == "next" {
 				e.s.Plays.Ending(e, "skipped", person)

@@ -277,3 +277,39 @@ func TestStoppingTheJukeboxClearsTheVibe(t *testing.T) {
 		t.Fatalf("release kept the vibe: %+v %q", r, h.vibeName())
 	}
 }
+
+func TestStartReturnsToAnInterruptedVibe(t *testing.T) {
+	h, _, _ := liveHarness(t, false)
+	alex, _ := h.join("Alex")
+	soul := map[string]bool{"tidal://song/1001": true, "tidal://song/1002": true, "tidal://song/1003": true}
+	for uri := range soul {
+		h.shelve(uri, "Soul")
+	}
+	if r := h.post("/api/vibe", alex, M{"vibe": "Soul"}); r.Status != 200 {
+		t.Fatalf("choose: %+v", r)
+	}
+	eventually(t, func() bool { return h.playbackMode() == "playing" })
+
+	// Something outside Fair Play takes the speakers, as Volumio's own
+	// plugins can when it restarts.
+	devmock.SetTrack(devmock.MustTrack("tidal://song/7001"))
+	eventually(t, func() bool { return h.playbackMode() == "off" })
+	if h.vibeName() != "" {
+		t.Fatal("the vibe is still on after a takeover")
+	}
+	if r := h.post("/api/playback", alex, M{"action": "start"}); r.Status != 200 {
+		t.Fatalf("start: %+v", r)
+	}
+	eventually(t, func() bool { return h.vibeName() == "Soul" && soul[h.currentURI()] && h.playbackMode() == "playing" })
+
+	// Stopping it on purpose forgets it: Start then has nothing to play.
+	if r := h.post("/api/playback", alex, M{"action": "release"}); r.Status != 200 {
+		t.Fatalf("release: %+v", r)
+	}
+	if r := h.post("/api/playback", alex, M{"action": "start"}); r.Status != 400 || Str(r.Body, "error") != "Nothing is queued. Add a track first." {
+		t.Fatalf("start with nothing to play: %+v", r)
+	}
+	if h.playbackMode() != "off" || h.vibeName() != "" {
+		t.Fatal("a refused start changed the jukebox")
+	}
+}

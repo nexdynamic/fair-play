@@ -444,7 +444,7 @@ func (e *Playback) applyVibe(name string, make func(previous M) M, person string
 		previous = Str(e.vibe(), "name")
 		if name == "" {
 			// Off for the rest of the session, default vibe included.
-			e.Save("vibe", M{"session": e.s.QueueSession(), "off": true})
+			e.Save("vibe", M{"session": e.s.QueueSession(), "off": true}, "heldVibe", nil)
 			return nil
 		}
 		// A vibe someone chooses is theirs, not the default vibe any more.
@@ -460,10 +460,10 @@ func (e *Playback) applyVibe(name string, make func(previous M) M, person string
 			if err := e.Release("Starting " + name + "."); err != nil {
 				return err
 			}
-			e.Save("enabled", true, "error", "", "vibe", vibe)
+			e.Save("enabled", true, "error", "", "vibe", vibe, "heldVibe", nil)
 			return e.dispatch()
 		}
-		e.Save("vibe", vibe)
+		e.Save("vibe", vibe, "heldVibe", nil)
 		if e.current() == nil && !in(Str(e.autoplay(), "status"), "playing", "paused") {
 			return e.dispatch()
 		}
