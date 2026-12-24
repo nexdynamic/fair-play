@@ -20,6 +20,7 @@ import type { RecordCard, RecordDeck } from "@/lib/api/types"
 import { artIn, CARD_NAMES, CHAPTER_NAMES, knownKind, renderCard } from "./cards"
 import { rangeTitle } from "./copy"
 import { Disc } from "./Disc"
+import { Progress } from "./Progress"
 import { sampleArt, STORY } from "./palette"
 import { Body, Card, Title } from "./parts"
 
@@ -210,27 +211,8 @@ function Player({ deck, onClose }: { deck: RecordDeck; onClose: () => void }) {
   return (
     <div className="flex size-full items-center justify-center gap-10 sm:size-auto">
       <Frame>
-        {/* Progress: a segment per chapter; the current one opens into its cards, the card on show filling. */}
-        <div className="pointer-events-none absolute inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex gap-2 max-sm:right-20" aria-hidden="true">
-          {chapters.map((group) => {
-            const current = group.cards.includes(index)
-            const past = group.cards[group.cards.length - 1] < index
-            return (
-              <span key={group.chapter} className="flex gap-[3px]" style={{ flex: `${current ? Math.max(4, group.cards.length) : 1} 1 0` }}>
-                {(current ? group.cards : group.cards.slice(0, 1)).map((i) => (
-                  <span key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/25">
-                    {(past || i < index) && <span className="block size-full bg-white" />}
-                    {i === index && (
-                      <span key={`${card.id}-${at.run}`} className="block size-full origin-left bg-white"
-                        onAnimationEnd={() => { if (!last) go(1) }}
-                        style={still && paused ? { transform: "scaleX(1)" } : { animation: `record-fill ${secondsFor(card)}s linear forwards`, animationPlayState: running ? "running" : "paused" }} />
-                    )}
-                  </span>
-                ))}
-              </span>
-            )
-          })}
-        </div>
+        <Progress key={at.run} chapters={chapters} index={index} seconds={(i) => secondsFor(cards[i])} running={running} full={still && paused}
+          onDone={() => { if (!last) go(1) }} />
 
         <div className="absolute inset-0 touch-none select-none" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
           onContextMenu={(event) => event.preventDefault()}>
