@@ -134,11 +134,17 @@ func (s *Server) rememberLikeTrack(player, state, current, radio M) string {
 	track := M{"uri": uri, "service": service, "source": s.ServiceName(service), "title": title,
 		"artist": Clean(player["artist"], 300), "album": Clean(player["album"], 300),
 		"duration": max(0, min(86400, Num(player, "duration")))}
+	if state["explicit"] == true {
+		track["explicit"] = true
+	}
 	genres := trackGenres(state["genre"], state["genres"])
 	artwork := s.ArtSource(state["albumart"])
 	for _, alternative := range []M{current, radio} {
 		other, _ := likeIdentity(Str(alternative, "uri"), Str(alternative, "service"))
 		if other == key {
+			if alternative["explicit"] == true {
+				track["explicit"] = true
+			}
 			genres = trackGenres(genres, alternative["genres"])
 			if artwork == "" || s.isCatalogue(service) {
 				artwork = s.ArtSource(alternative["albumart"])
@@ -453,4 +459,59 @@ func (s *Server) publishVotes() {
 		return
 	}
 	s.Events.Update(M{"votes": data, "votesRecovery": nil})
+}
+
+// Downvotes affect automatic rotation independently of saving a favourite.
+func (s *Server) downvote(e *core.RequestEvent, body M) (any, error) {
+	person, key, err := s.likeEditor(e, body)
+	if err != nil {
+		return nil, err
+	}
+	desired, write := body["down"].(bool)
+	if Has(body, "down") && !write {
+		return nil, userErr("Choose a valid vote.")
+	}
+	params := dbx.Params{"key": key, "person": person.Id}
+	if write {
+		_, fresh := s.likeSighting(key)
+		err = s.App.RunInTransaction(func(tx core.App) error {
+			v, err := tx.FindFirstRecordByFilter("track_downvotes", "trackKey = {:key} && person = {:person}", params)
+			if err == nil {
+				if !desired {
+					return tx.Delete(v)
+				}
+				return nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) || !desired {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil
+				}
+				return err
+			}
+			if !fresh {
+				if _, err := tx.FindFirstRecordByData("library_tracks", "trackKey", key); err != nil {
+					if errors.Is(err, sql.ErrNoRows) {
+						return userErr("Unknown track.")
+					}
+					return err
+				}
+			}
+			c, err := tx.FindCollectionByNameOrId("track_downvotes")
+			if err != nil {
+				return err
+			}
+			v = core.NewRecord(c)
+			v.Load(M{"trackKey": key, "person": person.Id, "votedAt": s.Wall()})
+			return tx.Save(v)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	var result struct {
+		Count int `db:"n"`
+		Mine  int `db:"mine"`
+	}
+	err = s.db().NewQuery("SELECT count(*) AS n, count(*) FILTER (WHERE person={:person}) AS mine FROM track_downvotes WHERE trackKey={:key}").Bind(params).One(&result)
+	return M{"count": result.Count, "down": result.Mine > 0}, err
 }

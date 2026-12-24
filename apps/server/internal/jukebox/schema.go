@@ -177,6 +177,12 @@ func EnsureSchema(app core.App, google GoogleConfig) error {
 			&core.NumberField{Name: "votedAt"},
 		}, [][3]string{{"idx_track_likes_unique_vote", "trackKey, person", "1"}, {"idx_track_likes_person", "person", ""}}},
 
+		{"track_downvotes", []core.Field{
+			&core.TextField{Name: "trackKey", Required: true, Max: 64},
+			&core.TextField{Name: "person", Required: true, Max: 24},
+			&core.NumberField{Name: "votedAt"},
+		}, [][3]string{{"idx_track_downvotes_unique_vote", "trackKey, person", "1"}, {"idx_track_downvotes_person", "person", ""}}},
+
 		{LegacyDevices, []core.Field{
 			&core.TextField{Name: "token"},
 			&core.TextField{Name: "person"},

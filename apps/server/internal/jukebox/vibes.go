@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nexdynamic/fair-play/internal/settings"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -40,11 +41,12 @@ const (
 )
 
 type vibeTrack struct {
-	key     string
-	track   M
-	genres  map[string]bool // normalised genre names, ancestors included
-	likes   int
-	addedAt float64
+	key       string
+	track     M
+	genres    map[string]bool // normalised genre names, ancestors included
+	likes     int
+	downvotes int
+	addedAt   float64
 }
 
 // vibePool is every playable library track with its genres.
@@ -86,6 +88,18 @@ func (s *Server) vibePool() ([]vibeTrack, error) {
 			return nil, err
 		}
 	}
+	var counts []struct {
+		Key string `db:"trackKey"`
+		N   int    `db:"n"`
+	}
+	if err := s.db().NewQuery("SELECT trackKey, count(*) AS n FROM track_downvotes GROUP BY trackKey").All(&counts); err != nil {
+		return nil, err
+	}
+	downs := map[string]int{}
+	for _, c := range counts {
+		downs[c.Key] = c.N
+	}
+	explicit := s.Settings.Bool(settings.QueueExplicit)
 	pool := make([]vibeTrack, 0, len(rows))
 	for i, row := range rows {
 		if stored[i] == nil {
@@ -99,6 +113,9 @@ func (s *Server) vibePool() ([]vibeTrack, error) {
 			if !ok {
 				continue
 			}
+		}
+		if downs[row.Key] >= len(rotationWeights) || (!explicit && (stored[i]["explicit"] == true || track["explicit"] == true)) {
+			continue
 		}
 		names := jsonList(row.Genres)
 		if len(names) > vibeGenres && !row.Edited {
@@ -115,7 +132,7 @@ func (s *Server) vibePool() ([]vibeTrack, error) {
 				norm = parents[norm]
 			}
 		}
-		pool = append(pool, vibeTrack{key: row.Key, track: track, genres: genres, likes: row.Count, addedAt: row.AddedAt})
+		pool = append(pool, vibeTrack{key: row.Key, track: track, genres: genres, downvotes: downs[row.Key], likes: row.Count, addedAt: row.AddedAt})
 	}
 	return pool, nil
 }
@@ -302,6 +319,11 @@ func (s *Server) vibeCard(name string, members []vibeTrack) M {
 	return M{"name": name, "count": len(members), "examples": examples}
 }
 
+// Each downvote quarters the weight. Further votes take it out of rotation.
+var rotationWeights = [...]int{16, 4, 1}
+
+func (t vibeTrack) weight() int { return rotationWeights[t.downvotes] * (1 + t.likes) }
+
 // pickVibeTrack chooses the vibe's next track: never one played recently or
 // by the artist just heard, where the pool allows; likes make a track more
 // likely without always choosing the favourite.
@@ -327,7 +349,7 @@ func (s *Server) pickVibeTrack(name string, recent []string, lastArtist string) 
 		for _, t := range members {
 			if keep(t) {
 				choices = append(choices, t)
-				total += 1 + t.likes
+				total += t.weight()
 			}
 		}
 		if len(choices) == 0 {
@@ -335,7 +357,7 @@ func (s *Server) pickVibeTrack(name string, recent []string, lastArtist string) 
 		}
 		pick := rand.IntN(total)
 		for _, t := range choices {
-			if pick -= 1 + t.likes; pick < 0 {
+			if pick -= t.weight(); pick < 0 {
 				return s.WithArt(t.track), t.key, nil
 			}
 		}

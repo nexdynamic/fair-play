@@ -112,6 +112,9 @@ func libraryEntry(raw any) (M, string) {
 	if art, _ := track["albumart"].(string); art != "" {
 		safe["albumart"] = art
 	}
+	if track["explicit"] == true {
+		safe["explicit"] = true
+	}
 	return safe, key
 }
 

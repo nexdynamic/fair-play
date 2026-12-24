@@ -14,6 +14,7 @@ import { LibraryPanel } from "@/components/library/LibraryPanel"
 import { VibeControl } from "@/components/vibes/VibeControl"
 import { useInstance, useInstanceSync } from "@/hooks/use-instance"
 import { useServicesSync } from "@/hooks/use-providers"
+import { DownvoteButton } from "@/components/likes/DownvoteButton"
 import { LikeButton, LikeSignInPanel } from "@/components/likes/LikeButton"
 import { useOfficeLikes } from "@/hooks/use-office-likes"
 import { AlbumArtwork } from "@/components/player/AlbumArtwork"
@@ -177,10 +178,13 @@ export function App() {
             <m.section {...GLIDE} aria-labelledby="track-title" className="stage-details min-w-0 pb-1">
               {/* The heart is always there; with nothing to like it is disabled. */}
               <NowPlaying stage={stage} waitingForAudio={waitingForAudio} action={
-                <LikeButton burst item={{ count: likes.countFor(likeKey, currentLike?.count ?? 0), track: { title: stage.title } }}
-                  liked={likes.isLiked(likeKey)}
-                  busy={!likeKey || !likes.canVote}
-                  onClick={() => { if (likeKey) likes.toggle({ key: likeKey, title: stage.title }) }} />
+                <div className="flex items-center gap-5">
+                  <DownvoteButton key={identity?.id + likeKey} trackKey={likeKey} title={stage.title} />
+                  <LikeButton burst item={{ count: likes.countFor(likeKey, currentLike?.count ?? 0), track: { title: stage.title } }}
+                    liked={likes.isLiked(likeKey)}
+                    busy={!likeKey || !likes.canVote}
+                    onClick={() => { if (likeKey) likes.toggle({ key: likeKey, title: stage.title }) }} />
+                </div>
               } />
               <m.div {...GLIDE}>
                 <PlaybackProgress player={stage.kind === "loading" || waitingForAudio ? null : player}

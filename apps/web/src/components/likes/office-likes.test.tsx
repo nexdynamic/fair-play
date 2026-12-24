@@ -63,3 +63,40 @@ describe("Office Likes", () => {
       .toMatchObject({ key: keyA, liked: true })
   })
 })
+
+it("shows delayed downvotes immediately, serializes undo and recovers from failure", async () => {
+  const user = userEvent.setup()
+  let release!: () => void
+  const delay = new Promise<void>(resolve => { release = resolve })
+  const writes: boolean[] = []
+  mockFetch({
+    "GET /api/player": () => ({ body: { ...first.track, likeKey: keyA, status: "play" } }),
+    "GET /api/queue": () => ({ body: queueBody() }),
+    "GET /api/likes": () => ({ body: first }),
+    "GET /api/likes/mine": () => ({ body: { keys: [] } }),
+    "POST /api/me": () => ({ body: voter }),
+    "POST /api/downvotes": async ({ body }) => {
+      if (typeof body?.down === "boolean") {
+        writes.push(body.down)
+        await delay
+        if (writes.length === 3) return { status: 500, body: { error: "Failed" } }
+      }
+      return { body: { down: !!body?.down, count: body?.down ? 1 : 0 } }
+    },
+  })
+  renderWith(<App />, { identity: voter })
+  const button = await screen.findByRole("button", { name: /Downvote Night Ferry/ })
+  await vi.waitFor(() => expect(button).toBeEnabled())
+  await user.click(button)
+  expect(button).toHaveAttribute("aria-pressed", "true")
+  await user.click(button)
+  expect(button).toHaveAttribute("aria-pressed", "false")
+  expect(writes).toEqual([true])
+  release()
+  await vi.waitFor(() => expect(writes).toEqual([true, false]))
+  await user.click(button)
+  await vi.waitFor(() => expect(button).toHaveAttribute("aria-pressed", "false"))
+  await user.click(button)
+  await vi.waitFor(() => expect(writes).toEqual([true, false, true, true]))
+  expect(button).toHaveAttribute("aria-pressed", "true")
+})

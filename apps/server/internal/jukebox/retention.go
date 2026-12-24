@@ -77,6 +77,9 @@ func (s *Server) ApplyRetention() (RetentionResult, error) {
 		}
 	}
 	if before, ok := cutoff(settings.RetentionLikes); ok {
+		if _, err = s.deleteOlder("track_downvotes", dbx.NewExp("votedAt < {:before}", dbx.Params{"before": before})); err != nil {
+			return out, err
+		}
 		if out.Likes, err = s.deleteOlder("track_likes", dbx.NewExp("votedAt < {:before}", dbx.Params{"before": before})); err != nil {
 			return out, err
 		}

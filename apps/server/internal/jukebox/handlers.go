@@ -51,6 +51,7 @@ func (s *Server) Routes(se *core.ServeEvent) {
 	s.handle(r, http.MethodGet, "/api/likes/mine", need(access.LikesVote), s.get(s.myLikes))
 	s.handle(r, http.MethodGet, "/api/me/stats", need(access.StatsOwn), s.get(s.myStats))
 	s.handle(r, http.MethodGet, "/api/record", need(access.RecordRead).When(settings.FeatureRecord), s.get(s.record))
+	s.handle(r, http.MethodPost, "/api/downvotes", need(access.LikesVote), s.post(s.downvote))
 	s.handle(r, http.MethodPost, "/api/likes", need(access.LikesVote), s.post(s.setOfficeLike))
 	s.handle(r, http.MethodPost, "/api/likes/genres", need(access.GenresEdit), s.post(s.setTrackGenres))
 	s.handle(r, http.MethodGet, "/api/library", need(access.LibraryRead), s.sendLibrary)

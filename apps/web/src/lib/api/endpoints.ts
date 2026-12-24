@@ -31,6 +31,10 @@ export const api = {
   myStats: (period: StatsPeriod, signal?: AbortSignal) => request("/api/me/stats?period=" + period, parseMyStats, { signal }),
   record: (from: string, to: string, signal?: AbortSignal) =>
     request(`/api/record?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, parseRecord, { signal }),
+  downvote: (key: string, down?: boolean) => request("/api/downvotes", value => {
+    if (!isRecord(value) || typeof value.down !== "boolean" || typeof value.count !== "number") throw new Error("Invalid downvote")
+    return { down: value.down, count: value.count }
+  }, { body: { key, down } }),
   setLike: (key: string, liked: boolean) => request("/api/likes", parseOfficeLike, { body: { key, liked } }),
   votes: (signal?: AbortSignal) => request("/api/likes/votes", parseVotes, { signal }),
   library: (signal?: AbortSignal) => request("/api/library?view=catalogue", parseLibrary, { signal }),

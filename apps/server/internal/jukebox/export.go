@@ -26,6 +26,7 @@ var personData = []struct {
 }{
 	{Requests, []string{"person"}, nil},
 	{Turns, []string{"person"}, nil},
+	{"track_downvotes", []string{"person"}, nil},
 	{"track_likes", []string{"person"}, nil},
 	{Plays, []string{"person", "vibeBy", "endedBy"}, nil},
 	{PlayEvents, []string{"person"}, nil},

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nexdynamic/fair-play/internal/devmock"
+	"github.com/nexdynamic/fair-play/internal/settings"
 	"github.com/pocketbase/dbx"
 )
 
@@ -275,5 +276,48 @@ func TestStoppingTheJukeboxClearsTheVibe(t *testing.T) {
 	eventually(t, func() bool { return h.playbackMode() == "playing" })
 	if r := h.post("/api/playback", alex, M{"action": "release"}); r.Status != 200 || h.vibeName() != "" {
 		t.Fatalf("release kept the vibe: %+v %q", r, h.vibeName())
+	}
+}
+
+func TestDownvoteRotation(t *testing.T) {
+	h := newHarness(t)
+	key := h.shelve("tidal://song/1001")
+	a := Str(h.signIn("", "dev-priya").Body, "token")
+	b := Str(h.signIn("", "dev-sam").Body, "token")
+	check := func(token string, down bool, n, weight int) {
+		r := h.post("/api/downvotes", token, M{"key": key, "down": down})
+		if r.Status != 200 || Num(r.Body, "count") != float64(n) || Bool(r.Body, "down") != down {
+			t.Fatal(r)
+		}
+		pool, err := h.server.vibePool()
+		if err != nil || len(pool) != 1 || pool[0].weight() != weight {
+			t.Fatal(pool, err)
+		}
+	}
+	check(a, true, 1, 4)
+	check(a, true, 1, 4)
+	check(b, true, 2, 1)
+	if _, err := h.app.DB().NewQuery("INSERT INTO track_downvotes (id,trackKey,person) VALUES ('abcdefghijkl123',{:key},'third')").Bind(dbx.Params{"key": key}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if pool, err := h.server.vibePool(); err != nil || len(pool) != 0 {
+		t.Fatal(pool, err)
+	}
+	check(a, false, 2, 1)
+}
+
+func TestExplicitRotation(t *testing.T) {
+	h := newHarness(t)
+	song := devmock.SongItem(devmock.MustTrack("tidal://song/1001"))
+	song["explicit"] = true
+	if _, err := h.server.addTracks(h.app, []M{song}, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if pool, err := h.server.vibePool(); err != nil || len(pool) != 1 {
+		t.Fatal(pool, err)
+	}
+	h.set(settings.QueueExplicit, false)
+	if pool, err := h.server.vibePool(); err != nil || len(pool) != 0 {
+		t.Fatal(pool, err)
 	}
 }
