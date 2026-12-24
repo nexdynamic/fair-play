@@ -26,6 +26,8 @@ type Transport interface {
 	Fresh() (M, error)
 	Snapshot() (M, error)
 	Command(command string, params M) (M, error)
+	// Play sends a track without waiting for it to start; Replace waits.
+	Play(item M) error
 	Replace(item M, matches func(M) bool) (M, error)
 	SeekTo(position int, matches func(M) bool) (M, error)
 	// ConsumedEnd is MPD's end-of-file proof: true, false, or nil when unknown.

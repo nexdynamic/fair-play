@@ -90,8 +90,9 @@ export function App() {
   const reserved = ownsStage && awaitingPlayer ? playback.current : null
   const skipInProgress = !!skip && ownsStage &&
     (!livePlayer?.uri || livePlayer.uri === skip.previousURI) &&
-    (playback.current?.id === skip.previousRequest || !playback.current)
-  const preview = reserved ?? (skipInProgress ? skip.next : undefined)
+    (!playback.current || playback.current.track.uri === skip.previousTrack)
+  // A skip replaces a track that is still loading, so its preview comes first.
+  const preview = (skipInProgress ? skip.next : undefined) ?? reserved
   const waitingForAudio = !!reserved || skipInProgress
   const stage = preview ? previewTrack(shown.stage, preview, identity) : shown.stage
   const pendingTrack = playback.current?.observed === false ? playback.current.track : null

@@ -227,6 +227,7 @@ func (t *volumioTransport) Command(command string, params M) (M, error) {
 	state, err := t.Client.Command(command, params)
 	return state, transportError(err)
 }
+func (t *volumioTransport) Play(item M) error { return transportError(t.Client.Play(item)) }
 func (t *volumioTransport) Replace(item M, matches func(M) bool) (M, error) {
 	if err := t.Client.Replace(item, matches); err != nil {
 		return nil, transportError(err)

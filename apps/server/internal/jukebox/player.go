@@ -158,7 +158,12 @@ func (s *Server) SetVolume(body M, person string) (M, error) {
 func isJSONInt(v any) bool { _, ok := v.(int); return ok }
 
 // PlayTrack replaces Volumio's queue with this one track and starts it.
-func (s *Server) PlayTrack(track M) error {
+func (s *Server) PlayTrack(track M) error { return s.playTrack(track, true) }
+
+// SendTrack is PlayTrack without waiting for the player to start the track.
+func (s *Server) SendTrack(track M) error { return s.playTrack(track, false) }
+
+func (s *Server) playTrack(track M, wait bool) error {
 	if s.Cfg.ReadOnly {
 		return playerErr("Playback is disabled in this read-only instance.", 0, "")
 	}
@@ -179,7 +184,12 @@ func (s *Server) PlayTrack(track M) error {
 			"title": track["title"], "name": track["title"], "artist": s.ServiceName(Str(track, "service")), "duration": track["duration"]}
 	}
 	if s.Live != nil {
-		_, err := s.Live.Replace(item, func(state M) bool { return s.SameTrack(state, track) })
+		var err error
+		if wait {
+			_, err = s.Live.Replace(item, func(state M) bool { return s.SameTrack(state, track) })
+		} else {
+			err = s.Live.Play(item)
+		}
 		if err != nil && !errors.Is(err, ErrProviderPlayback) && errors.Is(err, ErrTransport) {
 			return volumioErr(err.Error(), "", "")
 		}

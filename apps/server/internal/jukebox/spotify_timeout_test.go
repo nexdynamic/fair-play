@@ -18,6 +18,10 @@ func (t *spotifyTimeoutTransport) Snapshot() (M, error)         { return t.state
 func (t *spotifyTimeoutTransport) Revision() int                { return len(t.started) }
 func (t *spotifyTimeoutTransport) Offer(Event)                  {}
 func (t *spotifyTimeoutTransport) Command(string, M) (M, error) { return nil, nil }
+func (t *spotifyTimeoutTransport) Play(item M) error {
+	_, err := t.Replace(item, nil)
+	return err
+}
 func (t *spotifyTimeoutTransport) Replace(item M, _ func(M) bool) (M, error) {
 	t.started = append(t.started, Str(item, "uri"))
 	return nil, nil

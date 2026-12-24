@@ -266,6 +266,14 @@ func (m *SocketMock) register() {
 			s.emit("pushState", state, sid)
 			return
 		}
+		if loadSlowly(uri, func() {
+			SetTrack(track)
+			s.emit("pushState", m.currentState(), "")
+		}) {
+			Update(func(st *PlayerState) { st.Status, st.Pending = "stop", nil })
+			s.emit("pushState", m.currentState(), "")
+			return
+		}
 		SpotifySetSeed(uri)
 		queued := copyMap(item)
 		queued["type"] = "song"

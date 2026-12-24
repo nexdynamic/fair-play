@@ -298,8 +298,10 @@ describe("responsive player controls", () => {
     expect(screen.getByRole("progressbar", { name: "Waiting for audio" })).toHaveTextContent("3:22")
     expect(screen.queryByText("Skipping…")).not.toBeInTheDocument()
     expect(skip).not.toBeDisabled()
+    // A loading track can be skipped too, and the old song never comes back.
     await userEvent.click(skip)
-    expect(calls.filter((call) => call.method === "POST" && call.path === "/api/playback")).toHaveLength(1)
+    expect(calls.filter((call) => call.method === "POST" && call.path === "/api/playback")).toHaveLength(2)
+    expect(screen.getByRole("heading", { name: "Song 2" })).toBeInTheDocument()
     act(() => {
       client.setQueryData(keys.queue, parseQueue(queueBody({
         playback: { enabled: true, mode: "playing", current: { ...next, observed: true } },

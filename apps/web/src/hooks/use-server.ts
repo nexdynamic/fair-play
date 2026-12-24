@@ -152,14 +152,15 @@ export function useRetryRequest() {
 
 const playbackActionKey = ["playback-action"] as const
 
-type SkipPreview = { previousURI: string; previousRequest?: number; next?: QueueEntry }
+type SkipPreview = { previousURI: string; previousTrack?: string; next?: QueueEntry }
 
+/** What the latest skip still waiting for the server left, and what it expects next. */
 export function useSkipPreview() {
-  const [preview] = useMutationState({
+  const previews = useMutationState({
     filters: { mutationKey: playbackActionKey, status: "pending", predicate: (mutation) => mutation.state.variables === "next" },
     select: (mutation) => mutation.state.context as SkipPreview | undefined,
   })
-  return preview
+  return previews.at(-1)
 }
 
 export function usePlaybackAction() {
@@ -170,10 +171,18 @@ export function usePlaybackAction() {
     onMutate: (action): SkipPreview | undefined => {
       if (action !== "next") return undefined
       const queue = client.getQueryData<QueueResponse>(keys.queue)
+      const previousTrack = queue?.playback.current?.track.uri
+      // Skips the server hasn't applied yet have already claimed the entries before this one.
+      const unapplied = client.getMutationCache().findAll({ mutationKey: playbackActionKey, status: "pending" })
+        .filter((mutation) => {
+          const context = mutation.state.context as SkipPreview | undefined
+          return mutation.state.variables === "next" && context && context.previousTrack === previousTrack
+        }).length
+      const waiting = queue?.queue.filter((entry) => !entry.waitingFor) ?? []
       return {
         previousURI: client.getQueryData<PlayerState>(keys.player)?.uri ?? "",
-        previousRequest: queue?.playback.current?.id,
-        next: queue?.queue.find((entry) => !entry.waitingFor),
+        previousTrack,
+        next: waiting[unapplied] ?? waiting.at(-1),
       }
     },
     onSuccess: writeQueue(client),

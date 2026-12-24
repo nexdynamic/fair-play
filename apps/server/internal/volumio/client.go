@@ -948,18 +948,17 @@ func newAttemptID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Replace starts item with replaceAndPlay and waits (12s) for a matching
-// play state. A correlated provider failure returns *ProviderPlaybackError
-// and clears the attempt; a plain timeout keeps the attempt so late provider
-// failures still correlate until the engine's startup deadline.
-func (c *Client) Replace(item map[string]any, matches func(State) bool) error {
+// Play sends item with replaceAndPlay and returns without waiting for it to
+// start: pushState confirms it, and a correlated provider failure arrives as a
+// "provider_error" event. A later attempt replaces this one.
+func (c *Client) Play(item map[string]any) error {
+	_, err := c.sendReplace(item)
+	return err
+}
+
+func (c *Client) sendReplace(item map[string]any) (*Attempt, error) {
 	revision := c.Revision()
 	log.Info("replace_emit", "mono", c.clock(), "revision", revision)
-	before, err := c.Snapshot()
-	if err != nil {
-		return err
-	}
-	sameURI := pyEq(before["uri"], item["uri"])
 	uri, _ := item["uri"].(string)
 	service, _ := item["service"].(string)
 	attempt := &Attempt{ID: newAttemptID(), URI: uri, Service: service, Started: c.clock(), Revision: revision}
@@ -967,10 +966,24 @@ func (c *Client) Replace(item map[string]any, matches func(State) bool) error {
 	c.attempt = attempt
 	c.failure = nil
 	c.mu.Unlock()
-	if err := c.Emit("replaceAndPlay", map[string]any{"item": item, "list": []any{item}}); err != nil {
+	return attempt, c.Emit("replaceAndPlay", map[string]any{"item": item, "list": []any{item}})
+}
+
+// Replace starts item with replaceAndPlay and waits (12s) for a matching
+// play state. A correlated provider failure returns *ProviderPlaybackError
+// and clears the attempt; a plain timeout keeps the attempt so late provider
+// failures still correlate until the engine's startup deadline.
+func (c *Client) Replace(item map[string]any, matches func(State) bool) error {
+	before, err := c.Snapshot()
+	if err != nil {
 		return err
 	}
-	_, err = c.waitFn(revision, func(s State) bool {
+	sameURI := pyEq(before["uri"], item["uri"])
+	attempt, err := c.sendReplace(item)
+	if err != nil {
+		return err
+	}
+	_, err = c.waitFn(attempt.Revision, func(s State) bool {
 		if s["status"] != "play" || !matches(s) {
 			return false
 		}
