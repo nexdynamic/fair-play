@@ -16,6 +16,7 @@ import { useInstance, useInstanceSync } from "@/hooks/use-instance"
 import { useServicesSync } from "@/hooks/use-providers"
 import { LikeButton, LikeSignInPanel } from "@/components/likes/LikeButton"
 import { useOfficeLikes } from "@/hooks/use-office-likes"
+import { ArtworkMenu } from "@/components/player/ArtworkMenu"
 import { AlbumArtwork } from "@/components/player/AlbumArtwork"
 import { AmbientBackground } from "@/components/player/AmbientBackground"
 import { GLIDE, NowPlaying } from "@/components/player/NowPlaying"
@@ -93,6 +94,9 @@ export function App() {
   const preview = reserved ?? (skipInProgress ? skip.next : undefined)
   const waitingForAudio = !!reserved || skipInProgress
   const stage = preview ? previewTrack(shown.stage, preview, identity) : shown.stage
+  const pendingTrack = playback.current?.observed === false ? playback.current.track : null
+  const activeTrack = stage.kind !== "offline" && player?.title ? player : null
+  const coverTrack = preview?.track ?? (stage.kind === "loading" ? pendingTrack : activeTrack)
   const likeKey = !preview && (stage.kind === "play" || stage.kind === "pause") ? player?.likeKey ?? "" : ""
   const likes = useOfficeLikes(likeKey)
   const currentLike = likes.current
@@ -152,7 +156,7 @@ export function App() {
   const queueCount = queue?.queue.length ?? 0
   const queuePanel = (close?: React.ReactNode) => (
     <QueuePanel queue={queue?.queue ?? []} failed={queue?.failed ?? []} accounts={queue?.accounts} people={queue?.people} issue={queueIssue}
-      stage={stage} player={player} close={close} />
+      stage={stage} player={player} close={close} onFindTrack={openSearch} />
   )
 
   return (
@@ -171,9 +175,9 @@ export function App() {
 
         <main className="stage min-h-0 overflow-y-auto overscroll-contain px-5 pt-2 pb-[calc(var(--tabbar-height)+2rem)] scrollbar-none sm:px-10 sm:pb-10" data-state={stage.kind}>
           <div className="stage-composition">
-            <div className="stage-cover">
+            <ArtworkMenu track={coverTrack}>
               <AlbumArtwork artwork={artwork} idle={stage.kind === "idle" || (stage.kind === "stop" && !player?.title)} />
-            </div>
+            </ArtworkMenu>
             <m.section {...GLIDE} aria-labelledby="track-title" className="stage-details min-w-0 pb-1">
               {/* The heart is always there; with nothing to like it is disabled. */}
               <NowPlaying stage={stage} waitingForAudio={waitingForAudio} action={

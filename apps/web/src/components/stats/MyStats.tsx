@@ -7,8 +7,8 @@ import { useTerms } from "@/hooks/use-instance"
 import { cn } from "cn"
 import type { ReactNode } from "react"
 import { Art, Empty } from "@/components/library/parts"
+import { SkeletonReveal } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import { PALETTES, type Palette } from "@/components/vibes/led"
 import { useMyStats } from "@/hooks/use-my-stats"
 import type { MyStats, StatsPeriod } from "@/lib/api/types"
@@ -16,14 +16,33 @@ import { DotBars, DotMeter, DotRing, DotText, Waffle } from "./dots"
 
 export const PERIODS: [StatsPeriod, string][] = [["month", "This month"], ["all", "All time"]]
 
+const panelGrid = "grid grid-cols-1 gap-4 md:grid-cols-6"
+
+function StatsSkeleton() {
+  return (
+    <div className={panelGrid}>
+      {Array.from({ length: 6 }, (_, index) => (
+        <div
+          key={index}
+          className={cn("h-64 rounded-[1.75rem] bg-foreground/[0.08]",
+            index >= 4 ? "md:col-span-3" : index % 2 === 0 ? "md:col-span-4" : "md:col-span-2")}
+        />
+      ))}
+    </div>
+  )
+}
+
 export function MyStatsView({ person, period }: { person: string; period: StatsPeriod }) {
   const stats = useMyStats(person, period)
-  if (stats.isPending) return <p role="status" className="flex items-center gap-3 text-muted-foreground"><Spinner />Loading your stats…</p>
-  if (!stats.data) {
+  if (!stats.isPending && !stats.data) {
     return <Empty action={<Button variant="player" onClick={() => void stats.refetch()}>Try again</Button>}>Couldn’t load your stats.</Empty>
   }
   // Keyed on the period so the panels light up again when it changes.
-  return <Panels key={period} stats={stats.data} />
+  return (
+    <SkeletonReveal pending={stats.isPending} label="Loading your stats" skeleton={<StatsSkeleton />}>
+      {stats.data && <Panels key={period} stats={stats.data} />}
+    </SkeletonReveal>
+  )
 }
 
 /** Seconds as the largest unit that reads well on a panel: 45M, 3.2H, 41H. */
@@ -47,7 +66,7 @@ const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"]
 function Panels({ stats }: { stats: MyStats }) {
   const played = stats.requests > 0
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
+    <div className={panelGrid}>
       <Headline stats={stats} />
       <Share stats={stats} />
       {played && <Hours hours={stats.hours} />}

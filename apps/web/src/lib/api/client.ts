@@ -36,6 +36,7 @@ export interface RequestOptions {
 
 export async function request<T>(path: string, parse: (value: unknown) => T, options: RequestOptions = {}): Promise<T> {
   const { body, timeout = 15000, signal } = options
+  signal?.throwIfAborted()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort("timeout"), timeout)
   const onAbort = () => controller.abort("cancelled")
@@ -46,12 +47,20 @@ export async function request<T>(path: string, parse: (value: unknown) => T, opt
   if (body) headers.set("Content-Type", "application/json")
   const legacy = (!session && path === "/api/me") || path === "/api/sign-out" ? getLegacyToken() : ""
   let response: Response
+  let data: unknown
   try {
     response = await fetch(path, {
       signal: controller.signal,
       headers,
       ...(body ? { method: "POST", body: JSON.stringify({ ...body, ...(legacy ? { token: legacy } : {}) }) } : {}),
     })
+    // Headers can arrive well before the body. Keep both abort paths active.
+    try {
+      data = await response.json()
+    } catch (error) {
+      if (controller.signal.aborted || !(error instanceof SyntaxError)) throw error
+      data = null
+    }
   } catch (error) {
     if (signal?.aborted) throw error // TanStack Query cancelled it; not a failure.
     const timedOut = controller.signal.aborted
@@ -60,12 +69,6 @@ export async function request<T>(path: string, parse: (value: unknown) => T, opt
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener("abort", onAbort)
-  }
-  let data: unknown
-  try {
-    data = await response.json()
-  } catch {
-    data = null
   }
   if (response.status === 204) {
     reachability.noteSuccess()

@@ -3,7 +3,7 @@ export function LibrarySkeleton() {
   const block = "rounded-2xl bg-foreground/[0.08]"
 
   return (
-    <div role="status" aria-label="Loading library" className="grid gap-8 py-2">
+    <div className="grid gap-8 px-1 py-2">
       <section className="grid gap-4">
         <div className="h-8 w-32 rounded bg-foreground/[0.08]" />
         <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3.5">
