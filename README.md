@@ -199,6 +199,10 @@ Tests use temporary databases and mock the player and network requests.
 | [`apps/web`](apps/web) | React app ([architecture](apps/web/README.md)) |
 | [`docs`](docs) | [API notes](docs/api.md), [design notes](docs/generalisation), [Vibe Engine](docs/vibe-engine.md) |
 
+## Contribute
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. It covers descriptions, screenshots and release notes.
+
 ## Licence
 
 Fair Play is free software under the [GNU Affero General Public License v3.0](LICENSE). If you run a modified version for other people over a network, you must offer them its source code.
