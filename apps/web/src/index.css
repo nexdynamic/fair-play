@@ -357,7 +357,6 @@ body[data-scroll-locked] { overflow: hidden !important; overscroll-behavior: con
 }
 
 /* Track Record: a story's progress segment filling while its card is up. */
-@keyframes record-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes record-turn { to { transform: rotate(1turn); } }
 /* 33⅓ rpm. */
 .record-disc-spin { animation: record-turn 1.8s linear infinite; }
