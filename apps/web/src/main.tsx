@@ -32,9 +32,6 @@ const queryClient = new QueryClient({
 // Development only: the design-system showcase. Tree-shaken from production builds.
 const Showcase = import.meta.env.DEV ? lazy(() => import("./showcase/Showcase.tsx")) : null
 const showShowcase = Showcase !== null && window.location.pathname === "/design-system"
-// Development only: the Track Record prototype.
-const TrackRecord = import.meta.env.DEV ? lazy(() => import("./showcase/TrackRecord.tsx")) : null
-const showTrackRecord = TrackRecord !== null && window.location.pathname === "/track-record"
 
 // Invitations, password resets, email verification and setup have pages of their own.
 const page = authPage(window.location.pathname)
@@ -51,9 +48,7 @@ createRoot(root).render(
         <TooltipProvider>
           <IdentityProvider>
             <RecordingConfirmationProvider>
-            {showTrackRecord && TrackRecord ? (
-              <Suspense fallback={null}><TrackRecord /></Suspense>
-            ) : showShowcase && Showcase ? (
+            {showShowcase && Showcase ? (
               <Suspense fallback={null}><Showcase /></Suspense>
             ) : page ?? (
               <SetupGate><App /></SetupGate>

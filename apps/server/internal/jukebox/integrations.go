@@ -113,6 +113,7 @@ func (s *Server) Start(mergeConfig mergeconflict.Config, mergeClient *http.Clien
 		run(s.runFeatures)
 		run(s.runSpotifyRefill)
 		run(s.watchQueueSession)
+		run(s.watchAfterHours)
 		run(s.runRetention)
 		if err := s.applyLogRetention(); err != nil {
 			s.App.Logger().Warn("log retention", "error", err)

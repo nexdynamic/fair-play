@@ -28,6 +28,8 @@ import { JoinDialog } from "@/components/shell/JoinDialog"
 import { ProfileDialog } from "@/components/shell/ProfileDialog"
 import { SettingsDialog } from "@/components/shell/SettingsPanel"
 import { AdminDialog } from "@/components/admin/AdminDialog"
+import { RecordNews } from "@/components/record/RecordNews"
+import { RecordsDialog } from "@/components/record/Records"
 import { TabBar, type Tab } from "@/components/shell/TabBar"
 import { TopBar } from "@/components/shell/TopBar"
 import { Button } from "@/components/ui/button"
@@ -221,6 +223,8 @@ export function App() {
 
       <JoinDialog />
       <ProfileDialog />
+      <RecordsDialog />
+      <RecordNews hidden={panel !== null || queueOpen || joinOpen} />
       <SettingsDialog />
       <AdminDialog />
       <LibraryPanel likes={likes} searchOpener={searchOpener} />

@@ -400,6 +400,27 @@ export interface RecordCard {
   data: Record<string, unknown>
 }
 
+/** A month or year with a Track Record of its own. */
+export interface RecordPeriod {
+  /** "2026-11" or "2026". */
+  id: string
+  kind: "month" | "year"
+  from: string
+  to: string
+  /** False while the month or year is still running. */
+  complete: boolean
+  heard: number
+  topArtist: string
+  art: string[]
+}
+
+export interface RecordPeriods {
+  /** Today on the instance's clock. */
+  today: string
+  /** Newest first, each year ahead of its months. */
+  periods: RecordPeriod[]
+}
+
 /** The office's story over a range of days (inclusive, office time). */
 export interface RecordDeck {
   from: string

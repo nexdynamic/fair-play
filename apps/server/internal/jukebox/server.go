@@ -81,6 +81,8 @@ type Server struct {
 	Events   *LiveState
 	Engine   *Playback
 	Plays    *playLog
+	records  recordCache // recent Track Record ledgers (record_periods.go)
+	recordMu sync.Mutex  // guards records
 	Playlist PlaylistResolver
 	Stream   http.Handler // the live state's SSE stream (/api/events)
 	// Settings are the admin-managed application settings.

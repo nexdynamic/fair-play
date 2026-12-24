@@ -2,14 +2,17 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_INSTANCE, setCurrentInstance } from "@/lib/instance"
-import { parseRecord } from "@/lib/api/parse"
-import type { RecordDeck } from "@/lib/api/types"
+import { parseRecord, parseRecordPeriods } from "@/lib/api/parse"
+import type { RecordDeck, RecordPeriod } from "@/lib/api/types"
+import { freshRecord } from "@/hooks/use-record"
 import { mockFetch } from "@/test/fetch"
 import { renderWith } from "@/test/render"
 import { CHAPTER_NAMES, knownKind, renderCard } from "./cards"
-import { chooser, clock, fraction, percent, rangeLed, rangeTitle } from "./copy"
+import { chooser, clock, fraction, ledName, monthName, percent, previousName, rangeLed, rangeTitle, versus } from "./copy"
 import fixture from "./deck.fixture.json"
 import { RecordLauncher, presets } from "./RecordLauncher"
+import { RecordNews } from "./RecordNews"
+import { RecordsRow } from "./Records"
 
 // An instance set up the way the fixture's was: British dates on London's clock.
 beforeEach(() => setCurrentInstance({ ...DEFAULT_INSTANCE, room: "office", locale: "en-GB", timezone: "Europe/London" }))
@@ -32,6 +35,18 @@ describe("copy", () => {
     expect(rangeLed("2026-12-04", "2026-12-04")).toBe("DEC 4")
   })
 
+  it("calls the month or year still running so far", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-24T10:00:00Z"), toFake: ["Date"] })
+    try {
+      expect(rangeTitle("2026-12-01", "2026-12-24")).toBe("December 2026 so far")
+      expect(rangeTitle("2026-01-01", "2026-12-24")).toBe("2026 so far")
+      expect(rangeTitle("2026-12-01", "2026-12-20")).toBe("1 Dec – 20 Dec")
+      expect(rangeLed("2026-12-01", "2026-12-24")).toBe("DEC\n2026")
+      expect(previousName("2026-12-01", "2026-12-24", 24)).toBe("this point in November")
+      expect(rangeLed("2026-01-01", "2026-12-24")).toBe("2026")
+    } finally { vi.useRealTimers() }
+  })
+
   it("rounds shares into words and hours into clock times", () => {
     expect(percent(0.314)).toBe("31%")
     expect(percent(0.004)).toBe("0.4%")
@@ -47,6 +62,23 @@ describe("copy", () => {
     expect(a("x", "y", "z")).toBe(chooser(42, "top-artist")("x", "y", "z"))
     const picks = new Set(["cover", "airtime", "opener", "genres", "twins", "badges"].map((kind) => chooser(42, kind)("x", "y", "z")))
     expect(picks.size).toBeGreaterThan(1)
+  })
+
+  it("compares with what came before", () => {
+    expect(previousName("2026-12-01", "2026-12-31", 31)).toBe("November")
+    expect(previousName("2026-01-01", "2026-12-31", 365)).toBe("2025")
+    expect(previousName("2026-11-09", "2026-11-15", 7)).toBe("the week before")
+    expect(versus(112, 100, "November")).toBe("12% more than November")
+    expect(versus(101, 100, "November")).toBe("Level with November")
+    expect(versus(250, 100, "November")).toBe("2.5 times November")
+    expect(versus(5, 0, "November")).toBe("")
+  })
+
+  it("spells a first name on an LED panel only when it can", () => {
+    expect(ledName("Zoë Quinn")).toBe("ZOE")
+    expect(ledName("李雷")).toBe("")
+    expect(ledName("Bartholomew-James")).toBe("")
+    expect(monthName("2026-11")).toBe("November 2026")
   })
 
   it("counts presets in office days", () => {
@@ -110,5 +142,67 @@ describe("story", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open story" }))
     await screen.findByRole("dialog", { name: /^Track Record, / })
     expect(calls.some((c) => c.path === "/api/record?from=2026-11-11&to=2026-12-01")).toBe(true)
+  })
+})
+
+const month = (id: string, to: string, complete = true): RecordPeriod =>
+  ({ id, kind: id.length === 4 ? "year" : "month", from: `${id}-01`, to, complete, heard: 90000, topArtist: "M83", art: [] })
+
+describe("periods", () => {
+  it("announces a finished month for a while, once", () => {
+    const periods = [month("2026-12", "2026-12-04", false), month("2026-11", "2026-11-30"), month("2026-10", "2026-10-31")]
+    expect(freshRecord(periods, "2026-12-04", [])?.id).toBe("2026-11")
+    expect(freshRecord(periods, "2026-12-04", ["2026-11"])).toBeNull()
+    expect(freshRecord(periods, "2026-12-20", [])).toBeNull()
+  })
+
+  it("drops periods it can't read", () => {
+    const read = parseRecordPeriods({ today: "2026-12-04", periods: [{ id: "2026-11", from: "2026-11-01", to: "2026-11-30" }, { id: "2026-10" }, null] })
+    expect(read.periods.map((p) => p.id)).toEqual(["2026-11"])
+  })
+
+  it("plays a finished month from the announcement, which then stays away", async () => {
+    localStorage.clear()
+    const { calls } = mockFetch({
+      "GET /api/record/periods": () => ({ body: { today: "2026-12-04", periods: [month("2026-12", "2026-12-04", false), month("2026-11", "2026-11-30")] } }),
+      "GET /api/record": () => ({ body: fixture }),
+    })
+    renderWith(<><RecordNews /><RecordsRow /></>, { identity: { id: "me", name: "Alex", fullName: "Alex Doe", email: "", guest: false, avatar: "", role: "member", permissions: ["record.read"] } })
+    const news = await screen.findByRole("complementary", { name: "New Track Record" })
+    expect(await screen.findByRole("button", { name: "November 2026, new" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "December 2026 so far" })).toBeInTheDocument()
+    await userEvent.click(within(news).getByRole("button", { name: /November 2026/ }))
+    const story = await screen.findByRole("dialog", { name: /^Track Record, / })
+    expect(await within(story).findByText("Fair Play presents")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/api/record?from=2026-11-01&to=2026-11-30")).toBe(true)
+    await userEvent.click(within(story).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "New Track Record" })).toBeNull())
+  })
+})
+
+describe("a story with trouble in it", () => {
+  const open = async (body: unknown) => {
+    mockFetch({ "GET /api/record": () => ({ body }) })
+    renderWith(<RecordLauncher />)
+    await userEvent.click(screen.getByRole("button", { name: "Today" }))
+    return screen.findByRole("dialog", { name: /^Track Record, / })
+  }
+
+  it("skips a card that can't be drawn", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const cards = fixture.cards.map((c) => (c.kind === "airtime" ? { ...c, kind: "you-songs", data: {} } : c))
+    const story = await open({ ...fixture, cards })
+    await within(story).findByText("Fair Play presents")
+    await userEvent.keyboard("{ArrowRight}")
+    await waitFor(() => expect(within(story).queryByText("Your songs", { selector: "p" })).toBeNull())
+    expect(await within(story).findByLabelText(/: First up$/)).toBeInTheDocument()
+    expect(within(story).queryByText("Couldn’t tell this story")).toBeNull()
+    quiet.mockRestore()
+  })
+
+  it("says so when there is nothing to draw", async () => {
+    const story = await open({ ...fixture, cards: [] })
+    expect(await within(story).findByText("Couldn’t tell this story")).toBeInTheDocument()
   })
 })

@@ -24,7 +24,7 @@ func TestMyStatsCountOnlyMyOwnPlays(t *testing.T) {
 		{them, "finished", "Teardrop", "Massive Attack", 1796382900, 330, `["Trip Hop"]`},
 	} {
 		if _, err := h.app.DB().NewQuery(`INSERT INTO plays (id, startedAt, endedAt, listened, duration, ref, trackKey, track, genres, origin, person, ending, session)
-			VALUES ({:id}, {:started}, {:started} + {:listened}, {:listened}, 300, 'x', {:key}, json_object('title', {:title}, 'artist', {:artist}), {:genres}, 'request', {:person}, {:ending}, '2026-12-04')`).
+			VALUES ({:id}, {:started}, {:started} + {:listened}, {:listened}, 500, 'x', {:key}, json_object('title', {:title}, 'artist', {:artist}), {:genres}, 'request', {:person}, {:ending}, '2026-12-04')`).
 			Bind(dbx.Params{"id": newRecordID(), "started": p.started, "listened": p.listened, "key": p.title, "title": p.title,
 				"artist": p.artist, "genres": p.genres, "person": p.person, "ending": p.ending}).Execute(); err != nil {
 			t.Fatal(err)

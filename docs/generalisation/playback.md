@@ -23,6 +23,7 @@ All of these settings are public. Browsers get them in `/api/instance` and in th
 | `playback.skip` | `anyone` · `own` | `anyone` | `Server.Grants` plus `Playback.ActionAs` under the engine gate |
 | `playback.maxVolume` | int 1–100 | 100 | `SetVolume`, unmute, `enforceVolume` on every player state, cap changes |
 | `playback.autoplay` | bool | on | `armRadio` and the radio-arm offer in `observe` |
+| `playback.stopTime` | `HH:MM` or empty | empty (never) | `watchAfterHours`: from this time until ten hours later, music stops once nobody has used Fair Play for 30 minutes |
 | `vibes.default` | vibe name, `mix`, or empty | empty | `effectiveVibe` (only while `features.vibes` is on) |
 
 `settings` gained `KindInt` (with `Definition.Min` and `Max`) and `Store.Int`.

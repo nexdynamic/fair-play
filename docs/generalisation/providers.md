@@ -185,8 +185,7 @@ The main checkout's Tidal work (`internal/providers/tidal`, `TidalConfig`,
   `pendingRestart`; wave 3 UI should say so.
 - `cmd/fairplay` dev mock still sets `JUKEBOX_SOURCE_OWNERS`; harmless (the
   migration reads it once).
-- `showcase/TrackRecord.tsx` and the developer map still name Merge Conflict;
-  both are internal views.
+- The developer map still names Merge Conflict; it is an internal view.
 - Wave 3: done, the Music services section and setup's music steps (`admin-ui.md`).
 
 ## Tests

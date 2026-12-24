@@ -13,6 +13,7 @@ Every route is registered through `Server.handle`, which runs `Server.Authorize`
 | GET | `/api/likes/mine` | `likes.vote` |  |
 | GET | `/api/me/stats` | `stats.own` |  |
 | GET | `/api/record` | `record.read (when features.record)` |  |
+| GET | `/api/record/periods` | `record.read (when features.record)` |  |
 | POST | `/api/likes` | `likes.vote` |  |
 | POST | `/api/likes/genres` | `genres.edit` |  |
 | GET | `/api/library` | `library.read` |  |
