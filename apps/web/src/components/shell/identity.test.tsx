@@ -30,7 +30,7 @@ afterEach(() => vi.unstubAllGlobals())
 function Shell() {
   return (
     <>
-      <TopBar queueCount={0} status="" showQueueToggle={false} queueOpen={false} onSearch={() => undefined} onQueue={() => undefined} />
+      <TopBar queueCount={0} showQueueToggle={false} queueOpen={false} onSearch={() => undefined} onQueue={() => undefined} />
       <JoinDialog />
       <ProfileDialog />
     </>
@@ -210,7 +210,7 @@ describe("requesters in the queue", () => {
         "p-guest": { name: "Visitor", guest: true, fullName: "", avatar: "" },
       },
     }))
-    renderWith(<QueuePanel queue={data.queue} people={data.people} failed={[]} issue="" />)
+    renderWith(<QueuePanel queue={data.queue} people={data.people} failed={[]} />)
     const rows = within(screen.getByRole("list", { name: "Up next" })).getAllByRole("listitem")
     expect(rows[0]).toHaveTextContent("requested by Jensen’s side piece (Jensen Holm)")
     expect(rows[1]).toHaveTextContent("requested by Visitor (guest)")

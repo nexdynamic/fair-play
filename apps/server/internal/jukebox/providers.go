@@ -161,10 +161,11 @@ type providerState struct {
 	catalogue *catalogueRuntime
 	activity  map[string]*ServiceActivity
 	published string // the last public services sent, to skip repeats
+	settling  sourceSettling
 }
 
 func newProviderState() *providerState {
-	return &providerState{observed: map[string]bool{}, activity: map[string]*ServiceActivity{}}
+	return &providerState{observed: map[string]bool{}, activity: map[string]*ServiceActivity{}, settling: newSourceSettling()}
 }
 
 // openProviders opens the provider settings: env FAIRPLAY_* first, then the
@@ -276,7 +277,8 @@ func (s *Server) detectPlugins() error {
 	}
 	visit(List(Obj(data, "navigation"), "lists"))
 	s.prov.mu.Lock()
-	s.prov.plugins, s.prov.checked, s.prov.checkErr = found, s.Cfg.Now(), ""
+	s.prov.settleLocked(found)
+	s.prov.checked, s.prov.checkErr = s.Cfg.Now(), ""
 	s.prov.mu.Unlock()
 	return nil
 }
@@ -288,26 +290,32 @@ func (s *Server) observeService(service string) {
 	s.prov.mu.Lock()
 	seen := s.prov.observed[service]
 	s.prov.observed[service] = true
+	delete(s.prov.settling.awaited, service)
+	delete(s.prov.settling.lost, service)
 	s.prov.mu.Unlock()
 	if !seen {
 		s.servicesChanged()
 	}
 }
 
-// watchPlugins rechecks the player's sources now and then, publishing a change.
+// watchPlugins rechecks the player's sources, publishing a change: now and
+// then, and often while one is expected back.
 func (s *Server) watchPlugins(ctx context.Context) {
 	last := ""
 	for {
 		if err := s.detectPlugins(); err == nil {
-			if now := strings.Join(s.EnabledSources(nil), ","); now != last {
+			if now := strings.Join(s.EnabledSources(nil), ",") + ";" + strings.Join(s.lostSources(), ","); now != last {
 				last = now
 				s.servicesChanged()
+				s.PublishQueue()
+				s.Engine.offer("queue", nil) // Requests may be able to play now.
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pluginRecheck):
+		case <-s.prov.settling.kick:
+		case <-time.After(s.prov.recheckAfter()):
 		}
 	}
 }

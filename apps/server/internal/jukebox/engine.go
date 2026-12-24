@@ -191,6 +191,7 @@ func (e *Playback) Load() error {
 			if Str(Obj(state, "autoplay"), "kind") == "tidal-mix" {
 				state = With(state, "autoplay", nil, "enabled", false, "mode", "off", "phase", "disabled")
 			}
+			markLoadedLost(state)
 			e.s.restorePosition(state)
 			if radio := Obj(state, "autoplay"); radio != nil {
 				delete(radio, "sampled")
@@ -672,11 +673,11 @@ func (e *Playback) dispatchNext(stopIfEmpty bool) error {
 		if err != nil {
 			return err
 		}
-		message := Str(e.autoplay(), "message")
+		message := ""
 		if len(all) > 0 {
 			message = "Some queued requests are waiting for their music sources."
 		}
-		e.Save("mode", "waiting", "current", nil, "message", message)
+		e.Save("mode", "waiting", "current", nil, "message", message, "error", "")
 		return nil
 	}
 	if err := e.stopRadio(); err != nil {
@@ -832,6 +833,10 @@ func (e *Playback) startReserved(current M, updates ...any) error {
 func (e *Playback) sendReserved() error {
 	current := e.current()
 	e.loads.sendAt = 0
+	if e.holdForSource(current) {
+		return nil
+	}
+	current = e.current()
 	err := func() error {
 		if e.s.isCatalogue(Str(Obj(current, "track"), "service")) {
 			prepared, err := e.s.Merge.Prepare(Str(Obj(current, "track"), "uri"))
@@ -997,6 +1002,7 @@ func (e *Playback) observe(state M) error {
 			duration = Num(track, "duration")
 		}
 		current = With(current, "observed", true, "seek", Num(state, "seek")/1000, "duration", duration, "stops", 0.0, "sampled", e.s.Mono(),
+			"lost", nil, "waitingFor", nil,
 			"retry_at", nil, "retry_reason", nil, "spotify_startup_timeout", nil, "spotify_recovering", nil, "spotify_wait_until", nil)
 		issue := Obj(e.state, "providerIssue")
 		if issue != nil && Str(issue, "service") == ServiceKey(Str(track, "service")) {
@@ -1014,7 +1020,7 @@ func (e *Playback) observe(state M) error {
 			}
 		}
 	case matches && status == "pause":
-		e.Save("current", With(current, "retry_at", nil, "seek", Num(state, "seek")/1000, "sampled", nil), "mode", "paused", "message", "")
+		e.Save("current", With(current, "retry_at", nil, "lost", nil, "seek", Num(state, "seek")/1000, "sampled", nil), "mode", "paused", "message", "")
 	case !Bool(current, "observed"):
 		if !Truthy(current["retry_at"]) && e.s.Wall() >= Num(current, "deadline") {
 			if e.s.Live == nil {
@@ -1075,6 +1081,9 @@ func (e *Playback) recordTurn(current M) error {
 }
 
 func (e *Playback) observeStop(state, current, track M, matches bool) error {
+	if Obj(current, "lost") != nil && Str(e.state, "mode") == "playing" {
+		return e.resumeLost(current)
+	}
 	// A stop for another URI is not evidence that our request ended.
 	if Truthy(state["uri"]) && !matches {
 		return nil
@@ -1504,11 +1513,12 @@ func (e *Playback) HandleEvent(event Event) error {
 			return e.armRadio(payload)
 		}
 	case "connection":
+		e.s.awaitSources(ServiceKey(Str(Obj(e.current(), "track"), "service")))
 		e.stateMu.Lock()
 		e.connected = false
 		state := e.state
 		if current := Obj(state, "current"); current != nil {
-			state = With(state, "current", With(current, "sampled", nil))
+			state = With(state, "current", With(e.markLost(current), "sampled", nil))
 		}
 		if radio := Obj(state, "autoplay"); radio != nil {
 			state = With(state, "autoplay", With(radio, "sampled", nil, "recovering", true))

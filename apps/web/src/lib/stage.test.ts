@@ -43,16 +43,26 @@ describe("describeStage", () => {
     expect(describeStage(input({ player: idle, playback: starting }))).toMatchObject({ kind: "loading", state: "Loading", title: "Starting the next request" })
   })
 
+  it("says there is nothing to play instead of showing the last track as stopped", () => {
+    const waiting: PlaybackState = { ...off, enabled: true, mode: "waiting", message: "" }
+    const stopped = player({ status: "stop" })
+    expect(describeStage(input({ player: stopped, playback: waiting, vibes: true })))
+      .toMatchObject({ kind: "idle", title: "Nothing to play", artist: "Add a track or pick a vibe.", album: "", art: null, documentTitle: "" })
+    expect(describeStage(input({ player: stopped, playback: waiting })).artist).toBe("Add a track and it plays next.")
+    expect(describeStage(input({ player: stopped, playback: waiting, accountsOff: true, vibes: true })).artist).toBe("Every music account is off.")
+    expect(describeStage(input({ player: stopped }))).toMatchObject({ kind: "stop", title: "Night Ferry" })
+  })
+
   it("shows the pending request while Volumio still reports the previous stopped track", () => {
     const playback: PlaybackState = { ...off, enabled: true, mode: "starting", current: { id: 1, person: "p", name: "Sam", observed: false, track: { ...track(9), art: "/api/art?new", title: "Next recording" } } }
     expect(describeStage(input({ playback, player: player({ status: "stop" }) }))).toMatchObject({ kind: "loading", title: "Next recording", state: "Loading", art: "/api/art?new", requester: "Sam" })
     expect(describeStage(input({ playback: { ...playback, mode: "playing", current: { id: 1, person: "p", name: "Sam", observed: true, track: { ...track(9), art: "/api/art?new", title: "Next recording" } } }, player: player({ status: "stop" }) })).kind).toBe("loading")
   })
 
-  it("uses the overline for loading without adding a message row, while keeping errors visible", () => {
+  it("uses the overline for loading without adding a message row, while leaving errors to the notice", () => {
     const playback: PlaybackState = { ...off, enabled: true, mode: "starting", message: "Loading Night Ferry…" }
     expect(describeStage(input({ playback }))).toMatchObject({ state: "Loading", message: "" })
-    expect(describeStage(input({ playback: { ...playback, error: "Connection failed" } }))).toMatchObject({ message: "Connection failed", messageTone: "error" })
+    expect(describeStage(input({ playback: { ...playback, error: "Connection failed" } }))).toMatchObject({ state: "Loading", message: "" })
   })
 
   it("flags playback from another device and what Start will do", () => {
@@ -69,10 +79,10 @@ describe("describeStage", () => {
     expect(describeStage(input({ playback: { ...playing, current: { ...current, observed: false } } })).requester).toBeNull()
   })
 
-  it("hides the start hint the button already gives, but shows errors", () => {
+  it("hides the start hint the button already gives, and leaves problems to the notice", () => {
     expect(describeStage(input()).message).toBe("")
-    expect(describeStage(input({ playback: { ...off, error: "Couldn’t play X." } }))).toMatchObject({ message: "Couldn’t play X.", messageTone: "error" })
-    expect(describeStage(input({ player: null, playback: { ...off, enabled: true } })).message).toBe("The jukebox resumes when the player is back.")
+    expect(describeStage(input({ playback: { ...off, error: "Couldn’t play X." } }))).toMatchObject({ message: "" })
+    expect(describeStage(input({ player: null, playback: { ...off, enabled: true } })).message).toBe("")
   })
 
   it("falls back to the request's own artwork when Volumio has none", () => {

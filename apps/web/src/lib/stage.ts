@@ -27,9 +27,8 @@ export interface StageModel {
   vibe: string | null
   /** Artwork to show: Volumio's, or the request's own while Volumio has none. */
   art: string | null
-  /** One line under the progress bar. */
+  /** Who is in control, or what the jukebox is waiting for. Problems are notices (lib/notice.ts). */
   message: string
-  messageTone: "error" | "default"
   documentTitle: string
 }
 
@@ -40,6 +39,10 @@ export interface StageInput {
   serverDown: boolean
   playback: PlaybackState
   queueLength: number
+  /** There are music accounts, and every one of them is off. */
+  accountsOff?: boolean
+  /** Vibes are offered here. */
+  vibes?: boolean
   identity: Identity | null
 }
 
@@ -74,7 +77,7 @@ export function currentRequest(playback: PlaybackState, player: PlayerState | nu
   return sameUri || sameTitle ? current : null
 }
 
-export function describeStage({ player, playerError, playerDisconnected, serverDown, playback, queueLength, identity }: StageInput): StageModel {
+export function describeStage({ player, playerError, playerDisconnected, serverDown, playback, queueLength, accountsOff, vibes, identity }: StageInput): StageModel {
   let kind: StageKind
   let state = ""
   let title: string
@@ -119,17 +122,20 @@ export function describeStage({ player, playerError, playerDisconnected, serverD
     explicit = pending?.track.explicit === true
   } else {
     const external = isExternal(player)
-    const idle = !player.title
+    // On, stopped and with nothing chosen: whatever played last is over.
+    const empty = playback.enabled && playback.mode === "waiting" && !playback.current && player.status === "stop" && !external
+    const idle = !player.title || empty
     const request = currentRequest(playback, player)
     source = idle ? "" : sourceName(player.service)
-    title = player.title || "Nothing on the speakers"
+    title = empty ? "Nothing to play" : player.title || "Nothing on the speakers"
     artist = idle
-      ? queueLength
+      ? empty && accountsOff && !queueLength ? "Every music account is off."
+        : queueLength
         ? `${queueLength} ${queueLength === 1 ? "request is" : "requests are"} waiting.`
-        : "Add a track and it plays next."
+        : empty && vibes ? "Add a track or pick a vibe." : "Add a track and it plays next."
       : player.artist
     album = idle || player.album === title ? "" : player.album
-    art = player.albumart || request?.track.art || null
+    art = empty ? null : player.albumart || request?.track.art || null
     if (request) credit(request)
     explicit = request?.track.explicit === true
     if (external) {
@@ -146,18 +152,18 @@ export function describeStage({ player, playerError, playerDisconnected, serverD
 
   // The jukebox's own line, or who is really in control.
   const external = player !== null && isExternal(player)
-  let message = playback.error || playback.message || ""
-  if (!playback.enabled && !playback.error && /^Start/.test(message)) message = "" // the button already says it
+  let message = playback.error ? "" : playback.message
+  if (!playback.enabled && /^Start/.test(message)) message = "" // the button already says it
   if (external && !playback.enabled) message = "Fair Play isn’t controlling this track. Starting replaces it with the queue."
-  else if (!player) message = playback.enabled ? "The jukebox resumes when the player is back." : ""
+  else if (!player) message = ""
 
   // Loading already has a fixed overline. A second transient message shifts controls.
-  if (kind === "loading" && player && !playback.error) message = ""
+  if (kind === "loading") message = ""
 
   return {
     kind, state, title, artist, album, service: kind === "loading" && playback.current ? playback.current.track.service : player?.service ?? "",
     uri: kind === "loading" && playback.current ? playback.current.track.uri : player?.uri ?? "", source, requester, explicit, vibe, art,
-    message, messageTone: playback.error ? "error" : "default",
-    documentTitle: player?.title ? `${player.title}${player.artist ? " by " + player.artist : ""}` : "",
+    message,
+    documentTitle: player?.title && kind !== "idle" ? `${player.title}${player.artist ? " by " + player.artist : ""}` : "",
   }
 }

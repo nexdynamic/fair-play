@@ -36,13 +36,13 @@ import { preloadArtwork, useArtwork } from "@/hooks/use-artwork"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { useLiveConnected, useLiveState, usePlayerConnected } from "@/hooks/use-live-state"
 import { useAccountAnnouncements } from "@/hooks/use-account-announcements"
-import { useProviderErrorToast } from "@/hooks/use-provider-error-toast"
-import { useStageMessageToast } from "@/hooks/use-stage-message-toast"
+import { useFailedRequestToasts, useNotice } from "@/hooks/use-notice"
 import { useSteadyStage } from "@/hooks/use-steady-stage"
 import { usePlayerQuery, useQueueQuery, useServerDown, useSkipPreview } from "@/hooks/use-server"
 import { useVolume } from "@/hooks/use-volume"
 import { isApiError } from "@/lib/api/client"
 import { parsePlayback } from "@/lib/api/parse"
+import { playbackNotice } from "@/lib/notice"
 import { currentRequest, describeStage, previewTrack } from "@/lib/stage"
 import { useIdentity } from "@/providers/identity"
 
@@ -71,15 +71,14 @@ export function App() {
   const livePlayer = !playerDisconnected && playerQuery.data && !(playerQuery.isError && (playerError?.kind === "http" || serverDown)) ? playerQuery.data : null
   const queue = queueQuery.data
   const playback = queue?.playback ?? EMPTY_PLAYBACK
-  useProviderErrorToast(playback.providerIssue)
+  useFailedRequestToasts(queue?.failed)
   const queueError = isApiError(queueQuery.error) ? queueQuery.error : null
-  const queueIssue = queueQuery.isError && (queueError?.kind === "http" || serverDown)
-    ? serverDown ? "Can’t reach Fair Play. Showing the queue as it last was." : `${queueQuery.error.message} Showing the queue as it last was.`
-    : ""
+  const queueFailing = queueQuery.isError && queueError?.kind === "http"
 
+  const accountsOff = !!queue?.accounts.length && queue.accounts.every((account) => !account.enabled)
   const liveStage = useMemo(
-    () => describeStage({ player: livePlayer, playerError, playerDisconnected, serverDown, playback, queueLength: queue?.queue.length ?? 0, identity }),
-    [livePlayer, playerError, playerDisconnected, serverDown, playback, queue?.queue.length, identity],
+    () => describeStage({ player: livePlayer, playerError, playerDisconnected, serverDown, playback, queueLength: queue?.queue.length ?? 0, accountsOff, vibes: instance.vibes, identity }),
+    [livePlayer, playerError, playerDisconnected, serverDown, playback, queue?.queue.length, accountsOff, instance.vibes, identity],
   )
   // The gap between two tracks never flashes "Nothing on the speakers".
   const shown = useSteadyStage(liveStage, livePlayer, playback.enabled)
@@ -96,7 +95,7 @@ export function App() {
   const waitingForAudio = !!reserved || skipInProgress
   const stage = preview ? previewTrack(shown.stage, preview, identity) : shown.stage
   const pendingTrack = playback.current?.observed === false ? playback.current.track : null
-  const activeTrack = stage.kind !== "offline" && player?.title ? player : null
+  const activeTrack = stage.kind !== "offline" && stage.kind !== "idle" && player?.title ? player : null
   const coverTrack = preview?.track ?? (stage.kind === "loading" ? pendingTrack : activeTrack)
   const likeKey = !preview && (stage.kind === "play" || stage.kind === "pause") ? player?.likeKey ?? "" : ""
   const likes = useOfficeLikes(likeKey)
@@ -109,7 +108,11 @@ export function App() {
   const volume = useVolume(livePlayer, withName)
 
   useEffect(() => { document.title = stage.documentTitle || instance.name }, [stage.documentTitle, instance.name])
-  useStageMessageToast(stage.message, stage.messageTone)
+  useNotice(playbackNotice({
+    // With no track to hold, the stage itself says who isn't answering.
+    serverDown: serverDown && !!stage.source, playerDown: liveStage.kind === "offline" && !!stage.source,
+    playback, missingSources: queue?.missingSources ?? [], queueFailing, stage: shown.stage,
+  }))
   const likesFailed = Boolean(likes.current && likes.voter && likes.mine.isError)
   const reloadLikes = likes.mine.refetch
   useEffect(() => {
@@ -156,7 +159,7 @@ export function App() {
 
   const queueCount = queue?.queue.length ?? 0
   const queuePanel = (close?: React.ReactNode) => (
-    <QueuePanel queue={queue?.queue ?? []} failed={queue?.failed ?? []} accounts={queue?.accounts} people={queue?.people} issue={queueIssue}
+    <QueuePanel queue={queue?.queue ?? []} failed={queue?.failed ?? []} accounts={queue?.accounts} people={queue?.people}
       stage={stage} player={player} close={close} onFindTrack={openSearch} />
   )
 
@@ -167,7 +170,6 @@ export function App() {
         <div>
           <TopBar
             queueCount={queueCount}
-            status={queueIssue && !serverDown ? "Queue not refreshing" : ""}
             queueOpen={queueOpen}
             onSearch={() => openSearch()}
             onQueue={() => setQueueOpen(true)}
@@ -188,7 +190,7 @@ export function App() {
                   onClick={() => { if (likeKey) likes.toggle({ key: likeKey, title: stage.title }) }} />
               } />
               <m.div {...GLIDE}>
-                <PlaybackProgress player={stage.kind === "loading" || waitingForAudio ? null : player}
+                <PlaybackProgress player={stage.kind === "loading" || stage.kind === "idle" || waitingForAudio ? null : player}
                   pending={waitingForAudio} duration={preview?.track.duration} readAt={playerQuery.dataUpdatedAt} />
               </m.div>
               <m.div {...GLIDE} className="player-controls now-compact-gap mt-8">

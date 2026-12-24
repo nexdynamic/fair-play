@@ -109,7 +109,10 @@ func newHarnessWith(t *testing.T, prepare func(*Server), configure ...func(*Conf
 		t.Fatal(err)
 	}
 	h := &harness{t: t, app: app, server: s, http: httptest.NewServer(mux), google: google}
-	t.Cleanup(h.http.Close)
+	t.Cleanup(func() {
+		h.http.Close()
+		s.Plays.Flush() // Its timer must not outlive the database.
+	})
 	return h
 }
 

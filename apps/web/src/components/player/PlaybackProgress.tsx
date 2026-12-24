@@ -57,16 +57,17 @@ export function PlaybackProgress({ player, readAt, pending = false, duration }: 
     )
   }
   // With no track it is an empty bar, so the player looks and sits the same.
+  // The keys keep the painted time from outliving its track.
   if (!player || !player.title || player.duration <= 0) {
     return (
-      <div className="playback-progress now-compact-gap mt-8" aria-hidden="true">
+      <div key="empty" className="playback-progress now-compact-gap mt-8" aria-hidden="true">
         <div className="h-1 rounded-full bg-foreground/15" />
         <div className="mt-2 flex justify-between text-xs text-muted-foreground/60 tabular-nums"><span>0:00</span><span>0:00</span></div>
       </div>
     )
   }
   return (
-    <div ref={root} className="playback-progress now-compact-gap mt-8" role="progressbar" aria-label="Track progress" aria-valuemin={0} aria-valuemax={100}>
+    <div key="track" ref={root} className="playback-progress now-compact-gap mt-8" role="progressbar" aria-label="Track progress" aria-valuemin={0} aria-valuemax={100}>
       <div className="h-1 overflow-hidden rounded-full bg-foreground/15">
         <div ref={bar} className="h-full origin-left rounded-full bg-primary" style={{ transform: "scaleX(0)" }} />
       </div>

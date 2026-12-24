@@ -24,7 +24,7 @@ export function PlaybackControls({ playback, player }: { playback: PlaybackState
     const ran = withName(() => {
       inFlight.current = { action, count: (pending?.count ?? 0) + 1 }
       void mutation.mutateAsync(action)
-        .catch((error: Error) => toast(error.message))
+        .catch((error: Error) => toast.error(error.message, { id: "playback-action" })) // Repeats replace each other.
         .finally(() => {
           const left = (inFlight.current?.count ?? 1) - 1
           inFlight.current = left > 0 ? { action, count: left } : null

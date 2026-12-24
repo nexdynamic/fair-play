@@ -27,7 +27,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe("QueuePanel", () => {
   it("renders the queue in turn order with removal only on my requests", () => {
     const queue = parseQueue(queueBody({ queue: [entry(1, "me", "Alex"), entry(2)] })).queue
-    renderWith(<QueuePanel queue={queue} failed={[]} issue="" />, { identity: ME })
+    renderWith(<QueuePanel queue={queue} failed={[]} />, { identity: ME })
     const rows = within(screen.getByRole("list", { name: "Up next" })).getAllByRole("listitem")
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Song 1"), expect.stringContaining("Song 2")])
     expect(within(rows[0]).getByRole("button", { name: "Remove Song 1 from the queue" })).toBeInTheDocument()
@@ -37,10 +37,10 @@ describe("QueuePanel", () => {
 
   it("keeps the same row elements when a poll returns the same queue", () => {
     const first = parseQueue(queueBody({ queue: [entry(1), entry(2)] })).queue
-    const { rerender } = renderWith(<QueuePanel queue={first} failed={[]} issue="" />)
+    const { rerender } = renderWith(<QueuePanel queue={first} failed={[]} />)
     const before = screen.getAllByRole("listitem")
     const again = parseQueue(queueBody({ queue: [entry(1), entry(2)] })).queue
-    rerender(<QueuePanel queue={again} failed={[]} issue="" />)
+    rerender(<QueuePanel queue={again} failed={[]} />)
     const after = screen.getAllByRole("listitem")
     expect(after[0]).toBe(before[0])
     expect(after[1]).toBe(before[1])
@@ -53,8 +53,7 @@ describe("QueuePanel", () => {
     })
     const queue = parseQueue(queueBody({ queue: [entry(1, "me", "Alex")] })).queue
     const failed = parseQueue(queueBody({ failed: [{ ...entry(5, "me", "Alex"), error: "Couldn’t play it." }] })).failed
-    const { client } = renderWith(<QueuePanel queue={queue} failed={failed} issue="Queue not refreshing." />, { identity: ME })
-    expect(screen.getByRole("status")).toHaveTextContent("Queue not refreshing.")
+    const { client } = renderWith(<QueuePanel queue={queue} failed={failed} />, { identity: ME })
     await userEvent.click(screen.getByRole("button", { name: "Remove Song 1 from the queue" }))
     await waitFor(() => expect(calls.some((c) => c.path === "/api/remove" && c.body?.id === 1)).toBe(true))
     await userEvent.click(screen.getByRole("button", { name: "Retry Song 5" }))
@@ -63,7 +62,7 @@ describe("QueuePanel", () => {
 
   it("mounts only the rows near the viewport of a long queue", () => {
     const queue = parseQueue(queueBody({ queue: Array.from({ length: 300 }, (_, i) => entry(i + 1)) })).queue
-    renderWith(<QueuePanel queue={queue} failed={[]} issue="" />)
+    renderWith(<QueuePanel queue={queue} failed={[]} />)
     const rows = within(screen.getByRole("list", { name: "Up next" })).getAllByRole("listitem")
     expect(rows.length).toBeLessThan(40)
     expect(rows[0]).toHaveTextContent("Song 1")
@@ -71,7 +70,7 @@ describe("QueuePanel", () => {
   })
 
   it("invites a search when nobody is waiting", async () => {
-    renderWith(<QueuePanel queue={[]} failed={[]} issue="" />)
+    renderWith(<QueuePanel queue={[]} failed={[]} />)
     await userEvent.click(screen.getByRole("button", { name: "Find a track" }))
     expect(screen.getByRole("searchbox", { name: "Search music" })).toHaveFocus()
   })
@@ -392,7 +391,7 @@ describe("polling", () => {
   it("does not re-render queue rows when the queue data is structurally the same", async () => {
     let polls = 0
     mockFetch({ "GET /api/queue": () => { polls += 1; return { body: queueBody({ queue: [entry(1), entry(2)] }) } } })
-    const { client } = renderWith(<QueuePanel queue={[]} failed={[]} issue="" />)
+    const { client } = renderWith(<QueuePanel queue={[]} failed={[]} />)
     const first = await client.fetchQuery({ queryKey: keys.queue, queryFn: () => import("@/lib/api/endpoints").then((m) => m.api.queue()) })
     await act(async () => { await client.refetchQueries({ queryKey: keys.queue }) })
     expect(polls).toBe(2)

@@ -42,4 +42,22 @@ describe("useSteadyStage", () => {
     rerender({ s: stage("idle", "Nothing on the speakers"), p: player(""), on: false })
     expect(result.current.stage.kind).toBe("idle")
   })
+
+  it("keeps the last track for as long as the player is unreachable", () => {
+    const offline = describeStage({ player: null, playerError: null, playerDisconnected: true, serverDown: false, playback, queueLength: 0, identity: null })
+    const { result, rerender } = renderHook<ReturnType<typeof useSteadyStage>, { s: typeof offline; p: ReturnType<typeof player> | null }>(({ s, p }) => useSteadyStage(s, p, true), {
+      initialProps: { s: stage("play", "One"), p: player("One") },
+    })
+    rerender({ s: offline, p: null })
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(result.current).toMatchObject({ stage: { kind: "offline", title: "One", state: "Reconnecting" }, player: null })
+    rerender({ s: stage("play", "Two"), p: player("Two") })
+    expect(result.current.stage.title).toBe("Two")
+  })
+
+  it("says who isn't answering when there is no track to keep", () => {
+    const offline = describeStage({ player: null, playerError: null, playerDisconnected: true, serverDown: false, playback, queueLength: 0, identity: null })
+    const { result } = renderHook(() => useSteadyStage(offline, null, true))
+    expect(result.current.stage.title).toBe("Volumio isn’t answering")
+  })
 })

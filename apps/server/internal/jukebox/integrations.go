@@ -143,6 +143,7 @@ func (s *Server) Start(mergeConfig mergeconflict.Config, mergeClient *http.Clien
 		spotify.Close()
 		<-worker
 		spotify.Close()
+		s.Plays.Flush()
 	}, nil
 }
 

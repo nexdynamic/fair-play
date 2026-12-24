@@ -88,7 +88,7 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
     try {
       await mutateAsync(body)
     } catch (error) {
-      toast(error instanceof Error ? error.message : "The volume didn’t change.")
+      toast.error(error instanceof Error ? error.message : "The volume didn’t change.", { id: "volume" })
       const trailingChange = state.timer && body.action === "set" && state.latest !== body.volume
       if (!state.queued && !trailingChange) setHoldUntil(0)
       void refetchPlayer()
