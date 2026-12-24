@@ -119,6 +119,38 @@ describe("request()", () => {
     vi.useRealTimers()
   })
 
+  it("keeps deadlines and cancellation independent during overlapping body reads", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("fetch", (_: unknown, { signal }: RequestInit) => Promise.resolve({
+        ok: true,
+        json: () => new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve(queueBody()), 500)
+          signal?.addEventListener("abort", () => {
+            clearTimeout(timer)
+            reject(new DOMException("Aborted", "AbortError"))
+          })
+        }),
+      }))
+      const caller = new AbortController()
+      const cancelled = request("/api/queue", parseQueue, { signal: caller.signal })
+      const slow = request("/api/queue", parseQueue, { timeout: 100 })
+      await vi.advanceTimersByTimeAsync(10)
+      caller.abort()
+      const results = Promise.allSettled([cancelled, slow])
+      await vi.advanceTimersByTimeAsync(500)
+      expect(await results).toMatchObject([
+        { status: "rejected", reason: { name: "AbortError" } },
+        { status: "rejected", reason: { kind: "timeout" } },
+      ])
+      expect(reachability.isDown()).toBe(false)
+      mockFetch({ "GET /api/queue": () => ({ body: queueBody() }) })
+      await expect(api.queue()).resolves.toHaveProperty("queue")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("strips display-only fields before requesting", () => {
     expect(requestable({ ...track(1), art: "/api/art?x", albumart: "https://x" })).toEqual({
       uri: "tidal://song/1", service: "tidal", title: "Song 1", artist: "Artist", album: "Album", duration: 201, albumart: "https://x",

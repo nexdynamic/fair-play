@@ -60,6 +60,37 @@ describe("useVolume", () => {
     expect(result.current.availability).toBe("denied")
   })
 
+  it("applies a correction received during the hold even without another poll", async () => {
+    const { result, rerender } = setup()
+    act(() => result.current.change(70))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1300) })
+    rerender({ p: player(68) })
+    expect(result.current.level).toBe(70)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1300) })
+    expect(result.current.level).toBe(68)
+  })
+
+  it("keeps the latest drag while a slow command fails, then rolls back a rejected mute", async () => {
+    const { result, rerender } = setup()
+    const { calls } = mockFetch({ "POST /api/volume": async ({ body }) => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return body?.volume === 65
+        ? { body: { ...player(65), requested: body } }
+        : { status: 502, body: { error: "Rejected" } }
+    } })
+    act(() => { result.current.change(50); result.current.change(60); result.current.change(65) })
+    expect(result.current.level).toBe(65)
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(calls.filter((call) => call.path === "/api/volume").map((call) => call.body?.volume)).toEqual([50, 65])
+    expect(result.current.level).toBe(65)
+    rerender({ p: player(65) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    act(() => result.current.toggleMute())
+    expect(result.current.muted).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(result.current.muted).toBe(false)
+  })
+
   it("reports fixed and unknown outputs", () => {
     const fixed = setup(parsePlayer({ status: "play", title: "T", volume: 40, disableVolumeControl: true }))
     expect(fixed.result.current).toMatchObject({ availability: "fixed", reason: "Volume is fixed for this output in Volumio" })

@@ -42,6 +42,8 @@ interface QueuePanelProps {
   player?: PlayerState | null
   /** Beside the search field when the panel is a sheet. */
   close?: React.ReactNode
+  /** Opens the app-wide music search when the empty state invites a request. */
+  onFindTrack?: () => void
 }
 
 // Rows are 3.75rem tall with a 2px gap. The root font grows with the screen
@@ -84,7 +86,7 @@ interface Drag {
 
 const slotsOf = (queue: QueueEntry[], person: string) => queue.flatMap((entry, index) => entry.person === person ? [index] : [])
 
-export function QueuePanel({ queue: everyone, failed, issue, accounts = [], people = {}, stage, player = null, close }: QueuePanelProps) {
+export function QueuePanel({ queue: everyone, failed, issue, accounts = [], people = {}, stage, player = null, close, onFindTrack }: QueuePanelProps) {
   // Requests waiting for an account that's off sit in their own groups below
   // the turns; only the rest are in the list you reorder.
   const queue = useMemo(() => everyone.filter((entry) => !entry.waitingFor), [everyone])
@@ -342,7 +344,7 @@ export function QueuePanel({ queue: everyone, failed, issue, accounts = [], peop
             <IdleMatrix eager={eager} className="mb-4 h-30 w-60" />
             <p className="text-[1.0625rem] font-semibold">Nobody’s waiting</p>
             <p className="mt-1 text-sm text-muted-foreground">Your request plays next.</p>
-            <Button variant="player" className="mt-5" onClick={() => field.current?.focus()}
+            <Button variant="player" className="mt-5" onClick={() => onFindTrack ? onFindTrack() : field.current?.focus()}
               onPointerEnter={() => setEager(true)} onPointerLeave={() => setEager(false)}
               onFocus={() => setEager(true)} onBlur={() => setEager(false)}>
               Find a track

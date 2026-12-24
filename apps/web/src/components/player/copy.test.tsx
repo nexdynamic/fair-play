@@ -1,9 +1,10 @@
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parsePlayback, parsePlayer } from "@/lib/api/parse"
 import { describeStage } from "@/lib/stage"
 import { renderWith } from "@/test/render"
+import { ArtworkMenu } from "./ArtworkMenu"
 import { NowPlaying } from "./NowPlaying"
 
 const stageFor = (player: Record<string, unknown> | null) => describeStage({
@@ -78,5 +79,28 @@ describe("opening now-playing text in your music app", () => {
     expect(title).toHaveAccessibleDescription("Open title in Tidal")
     expect(screen.getByRole("link", { name: "The Halyards" })).toHaveAttribute("href", "https://tidal.com/search?q=The%20Halyards")
     expect(screen.queryByRole("button", { name: "Night Ferry" })).toBeNull()
+  })
+})
+
+describe("cover context menu", () => {
+  it.each([
+    ["title and artist", "Night Ferry — The Halyards"],
+    ["song title", "Night Ferry"],
+    ["artist name", "The Halyards"],
+    ["album name", "Blue Hour"],
+  ])("copies the %s on right click", async (label, value) => {
+    renderWith(<ArtworkMenu track={{ title: "Night Ferry", artist: "The Halyards", album: "Blue Hour" }}>Cover</ArtworkMenu>)
+    fireEvent.contextMenu(screen.getByText("Cover"), { clientX: 100, clientY: 80 })
+    await userEvent.click(await screen.findByRole("menuitem", { name: `Copy ${label}` }))
+    expect(writeText).toHaveBeenCalledWith(value)
+  })
+
+  it("opens from the keyboard and skips missing fields", async () => {
+    renderWith(<ArtworkMenu track={{ title: "Night Ferry", artist: "", album: "" }}>Cover</ArtworkMenu>)
+    screen.getByText("Cover").focus()
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}")
+    expect(await screen.findAllByRole("menuitem")).toHaveLength(1)
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
   })
 })

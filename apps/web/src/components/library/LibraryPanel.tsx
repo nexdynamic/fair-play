@@ -24,6 +24,7 @@ import { useHidden, useRemoval } from "@/components/library/removal"
 import { PlaylistImporter } from "@/components/playlists/PlaylistImporter"
 import { PanelDialog } from "@/components/shell/PanelDialog"
 import { Pill, PillNav, SideGroup, SideItem, SideLayout, SideNav } from "@/components/shell/SideNav"
+import { SkeletonReveal } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
@@ -166,9 +167,12 @@ function LibraryBody({ likes, query, setQuery, link, preview, stack, setStack }:
           <ArrowLeftIcon aria-hidden="true" />Back
         </Button>
       )}
-      <div className={!trimmed && view.name === "home" && (data || library.isPending) ? `t-skel min-h-full ${data ? "is-revealed" : ""}` : "min-h-full"}>
-        {!trimmed && view.name === "home" && (data || library.isPending) && <div className={`t-skel-skeleton pointer-events-none absolute inset-0 z-10 px-1 ${library.isPending ? "is-pulsing" : ""}`} aria-hidden="true"><LibrarySkeleton /></div>}
-        <div className={!trimmed && view.name === "home" && (data || library.isPending) ? "t-skel-content" : ""}>{content}</div>
+      <div className="min-h-full">
+        {!trimmed && view.name === "home" && (data || library.isPending) ? (
+          <SkeletonReveal pending={library.isPending} label="Loading library" skeleton={<LibrarySkeleton />}>
+            {content}
+          </SkeletonReveal>
+        ) : content}
       </div>
     </SideLayout>
   )

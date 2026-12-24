@@ -3,7 +3,7 @@
  * most every SEND_INTERVAL while dragging, and ignores polled values until
  * HOLD after the last local change, so a poll never snaps the thumb back
  * mid-drag. After the last send it re-reads the player to reconcile with what
- * Volumio actually applied. Ported from the legacy page unchanged.
+ * Volumio actually applied.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -35,8 +35,6 @@ export interface VolumeControl {
 }
 
 interface LiveVolume {
-  dragging: boolean
-  holdUntil: number
   inflight: boolean
   queued: VolumeBody | null
   timer: number
@@ -50,7 +48,9 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
   const { mutateAsync } = mutation
   const [level, setLevel] = useState(player?.volume ?? 0)
   const [muted, setMuted] = useState(Boolean(player?.mute))
-  const live = useRef<LiveVolume>({ dragging: false, holdUntil: 0, inflight: false, queued: null, timer: 0, latest: null, reconcile: 0 })
+  const [dragging, setDragging] = useState(false)
+  const [holdUntil, setHoldUntil] = useState(0)
+  const live = useRef<LiveVolume>({ inflight: false, queued: null, timer: 0, latest: null, reconcile: 0 })
 
   const { maxVolume: max } = usePlaybackPolicy()
   const { volume: allowed } = usePlaybackRights()
@@ -64,11 +64,17 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
   const polledVolume = player?.volume ?? null
   const polledMute = Boolean(player?.mute)
   useEffect(() => {
-    const state = live.current
-    if (polledVolume === null || state.dragging || Date.now() < state.holdUntil) return
-    setLevel(polledVolume)
-    setMuted(polledMute)
-  }, [polledVolume, polledMute])
+    if (polledVolume === null || dragging || mutation.isPending) return
+    const reconcile = () => {
+      setLevel(polledVolume)
+      setMuted(polledMute)
+    }
+    // The player may report its final value only once, during the hold.
+    const remaining = holdUntil - Date.now()
+    if (remaining <= 0) return reconcile()
+    const timer = window.setTimeout(reconcile, remaining)
+    return () => window.clearTimeout(timer)
+  }, [polledVolume, polledMute, dragging, holdUntil, mutation.isPending])
 
   const refetchPlayer = useCallback(() => client.invalidateQueries({ queryKey: keys.player }), [client])
 
@@ -83,8 +89,8 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
       await mutateAsync(body)
     } catch (error) {
       toast(error instanceof Error ? error.message : "The volume didn’t change.")
-      state.holdUntil = 0
-      state.queued = null
+      const trailingChange = state.timer && body.action === "set" && state.latest !== body.volume
+      if (!state.queued && !trailingChange) setHoldUntil(0)
       void refetchPlayer()
     } finally {
       state.inflight = false
@@ -101,7 +107,7 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
   const queueLevel = useCallback(function queueLevel(next: number): void {
     const state = live.current
     state.latest = next
-    state.holdUntil = Date.now() + HOLD
+    setHoldUntil(Date.now() + HOLD)
     if (state.timer) return
     void send({ action: "set", volume: next })
     state.timer = window.setTimeout(() => {
@@ -132,9 +138,9 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
   const commit = useCallback((wanted: number) => {
     const next = Math.min(wanted, max)
     const state = live.current
-    state.dragging = false
+    setDragging(false)
     if (!askName()) return
-    state.holdUntil = Date.now() + HOLD
+    setHoldUntil(Date.now() + HOLD)
     if (state.latest !== next || !state.timer) {
       window.clearTimeout(state.timer)
       state.timer = 0
@@ -146,11 +152,9 @@ export function useVolume(player: PlayerState | null, withName: (action: () => v
     if (!askName()) return
     const next = !muted
     setMuted(next)
-    live.current.holdUntil = Date.now() + HOLD
+    setHoldUntil(Date.now() + HOLD)
     void send({ action: next ? "mute" : "unmute" })
   }, [askName, muted, send])
-
-  const setDragging = useCallback((dragging: boolean) => { live.current.dragging = dragging }, [])
 
   return { level, muted, availability, max, reason, change, commit, toggleMute, setDragging }
 }

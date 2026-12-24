@@ -34,6 +34,8 @@ export function VolumeControl({ volume }: { volume: Volume }) {
         step={1}
         disabled={!usable}
         onPointerDown={() => volume.setDragging(true)}
+        onPointerCancel={() => volume.setDragging(false)}
+        onPointerUp={() => volume.setDragging(false)}
         onValueChange={(value: number | readonly number[]) => volume.change(first(value))}
         onValueCommitted={(value: number | readonly number[]) => volume.commit(first(value))}
         getAriaValueText={() => (volume.muted ? `Muted, volume ${volume.level} percent` : `${volume.level} percent`)}
